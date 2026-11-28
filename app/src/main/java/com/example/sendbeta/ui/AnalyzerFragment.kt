@@ -3,8 +3,6 @@ package com.example.sendbeta.ui
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -94,24 +92,42 @@ class AnalyzerFragment : Fragment() {
     private var poseAnalyzer: PoseAnalyzer? = null
     private var clipAnalysis: ClipAnalysis? = null
     private var analysisJob: Job? = null
+    private var analysisDone = false
     private var frameJob: Job? = null
     private val annotations = mutableListOf<Annotation>()
     private var annotationsChanged = false
 
-    private val progressHandler = Handler(Looper.getMainLooper())
+    private var lastShownPos = -1
     private val progressUpdater = object : Runnable {
         override fun run() {
             val vv = videoView ?: return
             if (hasVideo) {
                 val pos = vv.currentPosition
-                view?.findViewById<SeekBar>(R.id.scrub_bar)?.progress = pos
-                view?.findViewById<TextView>(R.id.time_current)?.text = formatTime(pos)
-                // Smooth skeleton: blended between analysed frames; markers fade by time
-                overlay?.currentTimeMs = pos.toLong()
-                clipAnalysis?.poseAt(pos.toLong())?.let { overlay?.pose = it }
+                if (pos != lastShownPos) { // skip redraws when the player hasn't moved
+                    lastShownPos = pos
+                    view?.findViewById<SeekBar>(R.id.scrub_bar)?.progress = pos
+                    view?.findViewById<TextView>(R.id.time_current)?.text = formatTime(pos)
+                    showPoseAt(pos.toLong())
+                }
             }
-            progressHandler.postDelayed(this, 33) // ~30 fps
+            // Next screen refresh (vsync) so the skeleton moves in step with the video
+            vv.postOnAnimation(this)
         }
+    }
+
+    /** Skeleton blended between analysed frames + markers faded for this moment. */
+    private fun showPoseAt(timeMs: Long) {
+        overlay?.currentTimeMs = timeMs
+        overlay?.pose = clipAnalysis?.poseAt(timeMs)
+    }
+
+    /** Seeks to the exact frame (VideoView.seekTo jumps to the previous keyframe). */
+    private fun seekExact(ms: Int) {
+        val mp = mediaPlayer
+        if (mp != null && android.os.Build.VERSION.SDK_INT >= 26) {
+            try { mp.seekTo(ms.toLong(), MediaPlayer.SEEK_CLOSEST); return } catch (_: Exception) {}
+        }
+        videoView?.seekTo(ms)
     }
 
     // System file picker filtered to videos (works with files dragged onto the emulator)
@@ -192,10 +208,12 @@ class AnalyzerFragment : Fragment() {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (hasVideo) {
                     if (fromUser) {
-                        videoView?.seekTo(progress)
-                        clipAnalysis?.poseAt(progress.toLong())?.let { overlay?.pose = it }
+                        frameJob?.cancel() // a pending exact-frame result is now stale
+                        seekExact(progress)
+                        showPoseAt(progress.toLong())
+                    } else {
+                        overlay?.currentTimeMs = progress.toLong()
                     }
-                    overlay?.currentTimeMs = progress.toLong()
                     timeCurrentText?.text = formatTime(progress)
                 } else {
                     timeCurrentText?.text = String.format(Locale.US, "00:%02d", progress / 10)
@@ -249,6 +267,7 @@ class AnalyzerFragment : Fragment() {
         vv.visibility = View.VISIBLE
         analysisJob?.cancel()
         clipAnalysis = null
+        analysisDone = false
         overlay?.apply { demoMode = false; pose = null; trajectory = emptyList(); currentTimeMs = 0L }
         if (source != null && annotations.isNotEmpty()) {
             // A different video: old markers don't belong to it
@@ -273,8 +292,8 @@ class AnalyzerFragment : Fragment() {
             }
             v.findViewById<TextView>(R.id.time_total)?.text = formatTime(duration)
             v.findViewById<TextView>(R.id.time_current)?.text = formatTime(0)
-            vv.seekTo(if (resumePosition > 0) resumePosition else 1) // show the first frame
-            if (clipAnalysis == null && analysisJob?.isActive != true) runPoseAnalysis(uri, durationMs)
+            seekExact(if (resumePosition > 0) resumePosition else 1) // show the first frame
+            if (!analysisDone && analysisJob?.isActive != true) runPoseAnalysis(uri, durationMs)
         }
         vv.setOnErrorListener { _, _, _ ->
             Toast.makeText(context, "Couldn't play this video. Try an .mp4 file.", Toast.LENGTH_LONG).show()
@@ -354,10 +373,20 @@ class AnalyzerFragment : Fragment() {
         analysisJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
                 analyzer.open(uri)
-                val result = analyzer.analyzeClip(duration) { pct -> badge?.text = "Analyzing pose… $pct%" }
+                val result = analyzer.analyzeClip(
+                    duration,
+                    onProgress = { pct -> badge?.text = "Analyzing pose… $pct%" },
+                    onPartial = { partial ->
+                        // Show the skeleton for the part analysed so far instead of waiting
+                        clipAnalysis = partial
+                        overlay?.trajectory = partial.hipPath
+                        if (!isPlaying) showPoseAt(videoView?.currentPosition?.toLong() ?: 0L)
+                    }
+                )
                 clipAnalysis = result
                 overlay?.trajectory = result.hipPath
-                overlay?.pose = result.frameAt(videoView?.currentPosition?.toLong() ?: 0L)?.landmarks
+                showPoseAt(videoView?.currentPosition?.toLong() ?: 0L)
+                analysisDone = true
                 badge?.text = if (result.frames.isEmpty()) "No climber detected"
                 else "Pose tracked · ${result.frames.size}/${result.sampledFrames} frames"
                 summary?.text = result.summary(duration)
@@ -371,14 +400,14 @@ class AnalyzerFragment : Fragment() {
     /** Precise skeleton for the exact paused frame. */
     private fun analyzeCurrentFrame() {
         val analyzer = poseAnalyzer ?: return
-        if (clipAnalysis == null) return // clip pass still running; it will draw when done
+        if (!analysisDone) return // clip pass still running (and using the decoder)
         val position = videoView?.currentPosition?.toLong() ?: return
         frameJob?.cancel()
-        overlay?.currentTimeMs = position
+        showPoseAt(position) // blended pose right away, exact one replaces it when ready
         frameJob = viewLifecycleOwner.lifecycleScope.launch {
-            val frame = analyzer.analyzeFrame(position)
-            // Exact frame if found, otherwise the blended pose
-            overlay?.pose = frame?.landmarks ?: clipAnalysis?.poseAt(position)
+            val frame = analyzer.analyzeFrame(position) ?: return@launch
+            // Only if still paused on that same frame (otherwise it would flash a stale pose)
+            if (!isPlaying && videoView?.currentPosition?.toLong() == position) overlay?.pose = frame.landmarks
         }
     }
 
@@ -506,10 +535,9 @@ class AnalyzerFragment : Fragment() {
     private fun jumpTo(timeMs: Long) {
         val vv = videoView ?: return
         if (isPlaying) togglePlay()
-        vv.seekTo(timeMs.toInt())
+        seekExact(timeMs.toInt())
         view?.findViewById<SeekBar>(R.id.scrub_bar)?.progress = timeMs.toInt()
-        overlay?.currentTimeMs = timeMs
-        clipAnalysis?.poseAt(timeMs)?.let { overlay?.pose = it }
+        showPoseAt(timeMs)
         analyzeCurrentFrame()
         (view as? android.widget.ScrollView)?.smoothScrollTo(0, 0)
     }
@@ -539,8 +567,9 @@ class AnalyzerFragment : Fragment() {
         // Hide the big center button while playing so the video is visible
         view?.findViewById<View>(R.id.btn_play_center)?.visibility = if (playing) View.GONE else View.VISIBLE
 
-        progressHandler.removeCallbacks(progressUpdater)
-        if (playing) progressHandler.post(progressUpdater)
+        videoView?.removeCallbacks(progressUpdater)
+        lastShownPos = -1
+        if (playing) videoView?.postOnAnimation(progressUpdater)
     }
 
     /** Changes playback speed (only safe while playing: setting speed starts playback). */
@@ -568,7 +597,7 @@ class AnalyzerFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        progressHandler.removeCallbacks(progressUpdater)
+        videoView?.removeCallbacks(progressUpdater)
         videoView?.stopPlayback()
         videoView = null
         mediaPlayer = null
