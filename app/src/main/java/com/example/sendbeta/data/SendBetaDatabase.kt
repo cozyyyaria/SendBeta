@@ -4,9 +4,10 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Gym::class, Route::class, Attempt::class], version = 3, exportSchema = false)
+@Database(entities = [Gym::class, Route::class, Attempt::class], version = 4, exportSchema = false)
 abstract class SendBetaDatabase : RoomDatabase() {
 
     abstract fun gymDao(): GymDao
@@ -14,6 +15,14 @@ abstract class SendBetaDatabase : RoomDatabase() {
     abstract fun attemptDao(): AttemptDao
 
     companion object {
+        /** v4: route reference photos. Adds two columns and keeps every route and attempt. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE routes ADD COLUMN photoPath TEXT")
+                db.execSQL("ALTER TABLE routes ADD COLUMN photoMarks TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: SendBetaDatabase? = null
 
@@ -37,7 +46,9 @@ abstract class SendBetaDatabase : RoomDatabase() {
                             if (empty) SeedData.populate(db)
                         }
                     })
-                    // Prototype: rebuild (and re-seed) the database when the schema changes
+                    // Real migration from v3 so existing data survives; anything older than v3
+                    // is still rebuilt (and re-seeded) as before
+                    .addMigrations(MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

@@ -33,6 +33,13 @@ interface RouteDao {
     @Delete
     suspend fun delete(route: Route)
 
+    /** New reference photo: its markers belong to the old photo, so they're replaced too. */
+    @Query("UPDATE routes SET photoPath = :path, photoMarks = :marks WHERE id = :id")
+    suspend fun updatePhoto(id: Long, path: String?, marks: String?)
+
+    @Query("UPDATE routes SET photoMarks = :marks WHERE id = :id")
+    suspend fun updatePhotoMarks(id: Long, marks: String?)
+
     /** Routes with no "sent" attempt yet = active projects. */
     @Query("SELECT COUNT(*) FROM routes WHERE id NOT IN (SELECT routeId FROM attempts WHERE sent = 1)")
     fun observeActiveProjectCount(): Flow<Int>

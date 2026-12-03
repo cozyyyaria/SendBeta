@@ -32,7 +32,29 @@ class SendBetaRepository private constructor(
     suspend fun deleteRoute(route: Route) {
         // Remove saved video files first; the attempt rows are removed by ON DELETE CASCADE
         attemptDao.getForRoute(route.id).forEach { deleteVideoFile(it.videoPath) }
+        deleteVideoFile(route.photoPath) // same clean-up for the route's reference photo
         routeDao.delete(route)
+    }
+
+    // ---------- Route reference photo ----------
+
+    /**
+     * Saves [uri] (camera or gallery) as the route's photo: an upright JPEG copy in app storage,
+     * at most [RoutePhotoFiles.MAX_SIDE] px. Markers placed on a previous photo are cleared.
+     * Returns false if the image couldn't be read.
+     */
+    suspend fun setRoutePhoto(routeId: Long, uri: Uri, oldPath: String?): Boolean {
+        val path = RoutePhotoFiles.saveUpright(appContext, uri) ?: return false
+        routeDao.updatePhoto(routeId, path, null)
+        if (oldPath != null && oldPath != path) deleteVideoFile(oldPath)
+        return true
+    }
+
+    suspend fun updatePhotoMarks(routeId: Long, marks: String?) = routeDao.updatePhotoMarks(routeId, marks)
+
+    suspend fun removeRoutePhoto(route: Route) {
+        routeDao.updatePhoto(route.id, null, null)
+        deleteVideoFile(route.photoPath)
     }
 
     // ---------- Attempts ----------

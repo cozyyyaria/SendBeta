@@ -56,7 +56,10 @@ data class Route(
     val color: String,          // "coral" | "lime" | "blue" | "violet"
     val rating: Int,            // 1–5 stars
     val notes: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    // Reference photo of the wall (a copy in app storage) and the beta marked on it, as JSON (DB v4)
+    val photoPath: String? = null,
+    val photoMarks: String? = null
 ) {
     fun tagList(): List<String> = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     fun gradeNumber(): Int = grade.removePrefix("V").toIntOrNull() ?: 0

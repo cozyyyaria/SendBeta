@@ -36,6 +36,15 @@
                 android:layout_gravity="center"
                 android:src="@drawable/ic_route"
                 app:tint="@color/coral" />
+
+            <!-- The route's reference photo, when it has one -->
+            <ImageView
+                android:id="@+id/route_photo_thumb"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Route photo"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
         </FrameLayout>
 
         <!-- Route Details Column -->
