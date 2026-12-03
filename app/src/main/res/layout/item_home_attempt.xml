@@ -28,24 +28,40 @@
                 android:layout_height="match_parent"
                 android:background="@drawable/bg_attempt_overhang" />
 
+            <!-- Frame from the attempt's video (hidden for attempts logged without one) -->
+            <ImageView
+                android:id="@+id/home_attempt_thumb"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Video preview"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_thumb_scrim" />
+
             <TextView
                 android:id="@+id/home_attempt_badge"
                 android:layout_width="wrap_content"
-                android:layout_height="24dp"
+                android:layout_height="26dp"
                 android:layout_gravity="top|start"
                 android:layout_margin="8dp"
-                android:background="@drawable/badge_sent"
+                android:background="@drawable/badge_thumb_sent"
                 android:drawableStart="@drawable/ic_check_small"
                 android:drawablePadding="4dp"
-                android:fontFamily="monospace"
+                android:elevation="2dp"
+                android:fontFamily="sans-serif-black"
                 android:gravity="center"
+                android:letterSpacing="0.06"
                 android:paddingHorizontal="8dp"
                 android:text="Sent"
                 android:textAllCaps="true"
-                android:textColor="#54700C"
-                android:textSize="9sp"
+                android:textColor="@color/ink"
+                android:textSize="11sp"
                 android:textStyle="bold"
-                app:drawableTint="#54700C" />
+                app:drawableTint="@color/ink" />
 
             <TextView
                 android:id="@+id/home_attempt_duration"

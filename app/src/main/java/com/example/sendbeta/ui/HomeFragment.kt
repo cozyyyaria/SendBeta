@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.fragment.app.viewModels
 import com.example.sendbeta.R
 import com.example.sendbeta.data.AttemptWithRoute
@@ -78,6 +79,9 @@ class HomeFragment : Fragment() {
         attempts.forEachIndexed { index, a ->
             val card = inflater.inflate(R.layout.item_home_attempt, container, false)
             card.findViewById<View>(R.id.home_attempt_bg).setBackgroundResource(thumbnails[index % thumbnails.size])
+            // Real frame from the attempt's video on top of the placeholder, when there is one
+            VideoThumbnails.load(requireContext(), viewLifecycleOwner.lifecycleScope, a.videoPath,
+                card.findViewById(R.id.home_attempt_thumb))
             card.findViewById<TextView>(R.id.home_attempt_name).text = a.routeName
             card.findViewById<TextView>(R.id.home_attempt_gym).text = a.gymLabel
             card.findViewById<TextView>(R.id.home_attempt_duration).text =
@@ -89,16 +93,16 @@ class HomeFragment : Fragment() {
             card.findViewById<TextView>(R.id.home_attempt_badge).apply {
                 if (a.sent) {
                     text = "Sent"
-                    setBackgroundResource(R.drawable.badge_sent)
+                    setBackgroundResource(R.drawable.badge_thumb_sent)
                     setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_check_small, 0, 0, 0)
-                    setTextColor(Color.parseColor("#54700C"))
-                    compoundDrawableTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#54700C"))
+                    setTextColor(Color.parseColor("#18201D"))
+                    compoundDrawableTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#18201D"))
                 } else {
                     text = "Fall"
-                    setBackgroundResource(R.drawable.badge_fall)
+                    setBackgroundResource(R.drawable.badge_thumb_fall)
                     setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_close, 0, 0, 0)
-                    setTextColor(Color.parseColor("#C04E49"))
-                    compoundDrawableTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#C04E49"))
+                    setTextColor(Color.WHITE)
+                    compoundDrawableTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
                 }
             }
             card.setOnClickListener {
