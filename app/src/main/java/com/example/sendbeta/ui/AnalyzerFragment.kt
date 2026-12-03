@@ -3,6 +3,7 @@ package com.example.sendbeta.ui
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -97,22 +98,77 @@ class AnalyzerFragment : Fragment() {
     private val annotations = mutableListOf<Annotation>()
     private var annotationsChanged = false
 
-    private var lastShownPos = -1
+    // Playback clock: the player reports its position in coarse steps (worse at 2×), so between
+    // reports the position is predicted from the elapsed time × speed. The skeleton then moves
+    // every screen refresh instead of jumping each time the player updates.
+    private var lastShownPos = -1L
+    private var lastReportedPos = -1
+    private var clockPosMs = 0L
+    private var clockAtMs = 0L
+
+    // Scrubbing: only one seek runs at a time; the newest thumb position waits for it to finish
+    private var isScrubbing = false
+    private var resumeAfterScrub = false
+    private var seekInFlight = false
+    private var seekStartedAt = 0L
+    private var pendingSeekMs = -1
+
     private val progressUpdater = object : Runnable {
         override fun run() {
             val vv = videoView ?: return
-            if (hasVideo) {
-                val pos = vv.currentPosition
-                if (pos != lastShownPos) { // skip redraws when the player hasn't moved
+            if (hasVideo && !isScrubbing) {
+                val pos = playbackPosition(vv)
+                if (pos != lastShownPos) { // skip redraws when nothing moved
                     lastShownPos = pos
-                    view?.findViewById<SeekBar>(R.id.scrub_bar)?.progress = pos
-                    view?.findViewById<TextView>(R.id.time_current)?.text = formatTime(pos)
-                    showPoseAt(pos.toLong())
+                    view?.findViewById<SeekBar>(R.id.scrub_bar)?.progress = pos.toInt()
+                    view?.findViewById<TextView>(R.id.time_current)?.text = formatTime(pos.toInt())
+                    showPoseAt(pos)
                 }
             }
             // Next screen refresh (vsync) so the skeleton moves in step with the video
             vv.postOnAnimation(this)
         }
+    }
+
+    /** Smooth playback position: last reported position + time since then × speed. */
+    private fun playbackPosition(vv: VideoView): Long {
+        val now = SystemClock.uptimeMillis()
+        val reported = vv.currentPosition
+        if (reported != lastReportedPos) {
+            lastReportedPos = reported
+            clockPosMs = reported.toLong()
+            clockAtMs = now
+        }
+        val speed = speeds[speedIndex]
+        // Never predict more than a quarter second ahead (e.g. if the player stalls)
+        val ahead = ((now - clockAtMs) * speed).toLong().coerceAtMost((250 * speed).toLong())
+        val predicted = (clockPosMs + ahead).coerceAtMost(durationMs)
+        // A fresh report slightly behind the prediction shouldn't make the skeleton step back
+        return if (predicted < lastShownPos && lastShownPos - predicted < 150) lastShownPos else predicted
+    }
+
+    private fun resetPlaybackClock() {
+        lastReportedPos = -1
+        lastShownPos = -1
+    }
+
+    /** Seeks while dragging: coalesces fast drags into one seek at a time so the video keeps up. */
+    private fun requestSeek(ms: Int) {
+        val stuck = seekInFlight && SystemClock.uptimeMillis() - seekStartedAt > 600
+        if (seekInFlight && !stuck) {
+            pendingSeekMs = ms
+            return
+        }
+        seekInFlight = mediaPlayer != null // seek-complete callbacks only come from the prepared player
+        seekStartedAt = SystemClock.uptimeMillis()
+        pendingSeekMs = -1
+        seekExact(ms)
+    }
+
+    private fun onSeekComplete() {
+        seekInFlight = false
+        val next = pendingSeekMs
+        if (next >= 0) requestSeek(next)
     }
 
     /** Skeleton blended between analysed frames + markers faded for this moment. */
@@ -199,7 +255,10 @@ class AnalyzerFragment : Fragment() {
         speedButton?.setOnClickListener {
             speedIndex = (speedIndex + 1) % speeds.size
             speedButton.text = speedLabels[speedIndex]
-            if (isPlaying) applySpeed()
+            if (isPlaying) {
+                applySpeed()
+                resetPlaybackClock() // predict with the new speed from the next report
+            }
             Toast.makeText(context, "Speed: ${speedLabels[speedIndex]}", Toast.LENGTH_SHORT).show()
         }
 
@@ -209,8 +268,8 @@ class AnalyzerFragment : Fragment() {
                 if (hasVideo) {
                     if (fromUser) {
                         frameJob?.cancel() // a pending exact-frame result is now stale
-                        seekExact(progress)
-                        showPoseAt(progress.toLong())
+                        requestSeek(progress)
+                        showPoseAt(progress.toLong()) // skeleton follows the thumb right away
                     } else {
                         overlay?.currentTimeMs = progress.toLong()
                     }
@@ -220,9 +279,31 @@ class AnalyzerFragment : Fragment() {
                 }
             }
 
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                if (!hasVideo) return
+                isScrubbing = true
+                // Hold playback while dragging so the player doesn't pull the thumb back
+                resumeAfterScrub = isPlaying
+                if (isPlaying) videoView?.pause()
+            }
+
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                if (hasVideo && !isPlaying) analyzeCurrentFrame()
+                if (!hasVideo) return
+                isScrubbing = false
+                val target = seekBar?.progress ?: return
+                // Land exactly where the thumb was released, even if a drag seek was still queued
+                pendingSeekMs = -1
+                seekInFlight = false
+                seekExact(target)
+                showPoseAt(target.toLong())
+                resetPlaybackClock()
+                if (resumeAfterScrub) {
+                    videoView?.start()
+                    applySpeed()
+                } else {
+                    analyzeCurrentFrame(target.toLong())
+                }
+                resumeAfterScrub = false
             }
         })
 
@@ -284,6 +365,7 @@ class AnalyzerFragment : Fragment() {
         vv.setOnPreparedListener { mp ->
             mediaPlayer = mp
             mp.isLooping = true
+            mp.setOnSeekCompleteListener { onSeekComplete() }
             val duration = mp.duration
             durationMs = duration.toLong()
             v.findViewById<SeekBar>(R.id.scrub_bar)?.apply {
@@ -397,17 +479,21 @@ class AnalyzerFragment : Fragment() {
         }
     }
 
-    /** Precise skeleton for the exact paused frame. */
-    private fun analyzeCurrentFrame() {
+    /**
+     * Precise skeleton for the exact paused frame. Pass [atMs] right after a seek, when the
+     * player may not report the new position yet.
+     */
+    private fun analyzeCurrentFrame(atMs: Long? = null) {
         val analyzer = poseAnalyzer ?: return
         if (!analysisDone) return // clip pass still running (and using the decoder)
-        val position = videoView?.currentPosition?.toLong() ?: return
+        val position = atMs ?: videoView?.currentPosition?.toLong() ?: return
         frameJob?.cancel()
         showPoseAt(position) // blended pose right away, exact one replaces it when ready
         frameJob = viewLifecycleOwner.lifecycleScope.launch {
             val frame = analyzer.analyzeFrame(position) ?: return@launch
-            // Only if still paused on that same frame (otherwise it would flash a stale pose)
-            if (!isPlaying && videoView?.currentPosition?.toLong() == position) overlay?.pose = frame.landmarks
+            // Only if still paused there: scrubbing, jumping or playing cancels this job or sets
+            // isPlaying/isScrubbing, so a stale pose never flashes
+            if (!isPlaying && !isScrubbing) overlay?.pose = frame.landmarks
         }
     }
 
@@ -538,7 +624,7 @@ class AnalyzerFragment : Fragment() {
         seekExact(timeMs.toInt())
         view?.findViewById<SeekBar>(R.id.scrub_bar)?.progress = timeMs.toInt()
         showPoseAt(timeMs)
-        analyzeCurrentFrame()
+        analyzeCurrentFrame(timeMs)
         (view as? android.widget.ScrollView)?.smoothScrollTo(0, 0)
     }
 
@@ -568,7 +654,7 @@ class AnalyzerFragment : Fragment() {
         view?.findViewById<View>(R.id.btn_play_center)?.visibility = if (playing) View.GONE else View.VISIBLE
 
         videoView?.removeCallbacks(progressUpdater)
-        lastShownPos = -1
+        resetPlaybackClock()
         if (playing) videoView?.postOnAnimation(progressUpdater)
     }
 
