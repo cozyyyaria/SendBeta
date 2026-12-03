@@ -389,35 +389,70 @@ class AnalyzerFragment : Fragment() {
         vv.setVideoURI(uri)
     }
 
-    /** Asks which route + result, then saves the attempt (and a copy of the video) to Room. */
-    private fun showSaveDialog() {
+    /**
+     * Asks which route + result, then saves the attempt (and a copy of the video) to Room.
+     * A "+ New route" button under the list lets a climb on a route that isn't logged yet
+     * be saved right after recording. [selectRouteId], [sent] and [note] restore the
+     * dialog after a new route was created.
+     */
+    private fun showSaveDialog(selectRouteId: Long? = null, sent: Boolean = false, note: String = "") {
         viewLifecycleOwner.lifecycleScope.launch {
             val routes = repo.getRoutes()
             if (routes.isEmpty()) {
-                Toast.makeText(context, "Add a route first in the Routes tab", Toast.LENGTH_LONG).show()
+                // Nothing to pick from yet: create the route first, then come back here
+                createRouteThenSave(sent, note)
                 return@launch
             }
             val dialogView = layoutInflater.inflate(R.layout.dialog_save_attempt, null)
             val spinner = dialogView.findViewById<Spinner>(R.id.spinner_route)
+            val sentButton = dialogView.findViewById<RadioButton>(R.id.radio_sent)
+            val noteInput = dialogView.findViewById<TextInputEditText>(R.id.input_attempt_note)
+            sentButton.isChecked = sent
+            dialogView.findViewById<RadioButton>(R.id.radio_fell).isChecked = !sent
+            noteInput.setText(note)
+
             spinner.adapter = ArrayAdapter(
                 requireContext(), android.R.layout.simple_spinner_dropdown_item,
                 routes.map { "${it.name} (${it.grade})" }
             )
-            val presetRouteId = arguments?.getLong(ARG_ROUTE_ID)?.takeIf { it > 0 }
-            routes.indexOfFirst { it.id == presetRouteId }.takeIf { it >= 0 }?.let { spinner.setSelection(it) }
+            val wantedId = selectRouteId ?: arguments?.getLong(ARG_ROUTE_ID)?.takeIf { it > 0 }
+            routes.indexOfFirst { it.id == wantedId }.takeIf { it >= 0 }?.let { spinner.setSelection(it) }
 
-            MaterialAlertDialogBuilder(requireContext())
+            val dialog = MaterialAlertDialogBuilder(requireContext())
                 .setTitle("Save attempt")
                 .setView(dialogView)
                 .setPositiveButton("Save") { _, _ ->
-                    val route = routes[spinner.selectedItemPosition]
-                    val sent = dialogView.findViewById<RadioButton>(R.id.radio_sent).isChecked
-                    val note = dialogView.findViewById<TextInputEditText>(R.id.input_attempt_note)
-                        .text?.toString()?.trim().orEmpty()
-                    saveAttempt(route.id, route.name, sent, note)
+                    val route = routes.getOrNull(spinner.selectedItemPosition) ?: return@setPositiveButton
+                    saveAttempt(route.id, route.name, sentButton.isChecked, noteInput.text?.toString()?.trim().orEmpty())
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
+
+            // "+ New route" swaps this dialog for the add-route form (result and note are kept)
+            dialogView.findViewById<View>(R.id.btn_new_route).setOnClickListener {
+                val keepSent = sentButton.isChecked
+                val keepNote = noteInput.text?.toString()?.trim().orEmpty()
+                dialog.dismiss()
+                createRouteThenSave(keepSent, keepNote)
+            }
+        }
+    }
+
+    /** Shows the add-route form; once saved, reopens the save dialog with the new route picked. */
+    private fun createRouteThenSave(sent: Boolean, note: String) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val gyms = repo.getGyms()
+            RouteUi.showRouteDialog(
+                context = requireContext(),
+                gyms = gyms,
+                existing = null,
+                onSave = { route ->
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        val newId = repo.addRoute(route)
+                        showSaveDialog(selectRouteId = newId, sent = sent, note = note)
+                    }
+                }
+            )
         }
     }
 

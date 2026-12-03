@@ -19,6 +19,17 @@
         android:layout_width="match_parent"
         android:layout_height="48dp" />
 
+    <!-- Climbed something that isn't logged yet? Create the route without leaving the analyzer -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btn_new_route"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minHeight="40dp"
+        android:paddingStart="0dp"
+        android:text="+ New route"
+        android:textColor="@color/ink" />
+
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
