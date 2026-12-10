@@ -7,6 +7,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnAttach
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -49,11 +50,15 @@ class RouteAdapter(
         holder.photo.setImageDrawable(null)
         holder.photo.visibility = View.GONE
         val path = route.photoPath ?: return
-        holder.itemView.findViewTreeLifecycleOwner()?.lifecycleScope?.launch {
-            val bitmap = RoutePhotoFiles.load(path, 160)
-            if (bitmap != null && holder.photo.tag == path) {
-                holder.photo.setImageBitmap(bitmap)
-                holder.photo.visibility = View.VISIBLE
+        // A row is bound before it is attached to the list, and until then it has no
+        // lifecycle owner, so wait for the attach before starting the load.
+        holder.itemView.doOnAttach { row ->
+            row.findViewTreeLifecycleOwner()?.lifecycleScope?.launch {
+                val bitmap = RoutePhotoFiles.load(path, 160)
+                if (bitmap != null && holder.photo.tag == path) {
+                    holder.photo.setImageBitmap(bitmap)
+                    holder.photo.visibility = View.VISIBLE
+                }
             }
         }
     }
