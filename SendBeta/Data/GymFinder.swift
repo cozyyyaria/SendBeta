@@ -53,7 +53,7 @@ enum GymFinder {
             if result.contains(where: { $0.name == name && $0.location.distance(from: place) < skipWithinMeters }) { continue }
             let p = item.placemark
             let street = [p.subThoroughfare, p.thoroughfare].compactMap { $0 }.joined(separator: " ")
-            let address = [street, p.locality].filter { !$0.isEmpty }.joined(separator: ", ")
+            let address = [street, p.locality ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
             result.append(FoundGym(id: id, name: name, coordinate: coordinate,
                                    address: address.isEmpty ? (p.title ?? "") : address,
                                    area: p.subLocality ?? p.locality ?? "",
