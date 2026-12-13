@@ -14,7 +14,7 @@ enum Grades {
         let name: String
         let lowV: Int
         let highV: Int
-        let hex: UInt
+        let hex: UInt32
         var id: String { name }
         var color: Color { Color(hex: hex) }
         var approxV: Double { Double(lowV + highV) / 2 }
