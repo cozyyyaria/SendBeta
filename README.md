@@ -17,6 +17,15 @@ Requires **iOS 17** or later. There are no third-party dependencies.
 - **Simulator:** there's no camera, so use **Import** with a video. Drag an `.mp4` onto the simulator to add it to Photos first. Set a Toronto location with **Features → Location → Custom Location** (e.g. 43.6453, -79.3806).
 - **Pose detection** (Apple Vision) is most reliable on a real iPhone. Some simulators can't run Vision's body-pose model; the analyzer then says "Pose analysis unavailable", and playback and markers still work.
 
+## Tests
+
+Unit tests live in `SendBetaTests/` (pose blending and smoothing, gym opening hours, and the
+marker JSON shared with the Android app). Run them in Xcode with **⌘U**, or from Terminal:
+
+```bash
+xcodebuild test -project SendBeta.xcodeproj -scheme SendBeta -destination 'platform=iOS Simulator,name=iPhone 16'
+```
+
 ## How the Android app maps to iOS
 
 | Android (Kotlin) | iOS (Swift) |

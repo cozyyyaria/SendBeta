@@ -27,3 +27,23 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+  SendBetaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [SendBetaTests]
+    dependencies:
+      - target: SendBeta
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.cozyyyaria.sendbeta.tests
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SendBeta.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SendBeta"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  SendBeta:
+    build:
+      targets:
+        SendBeta: all
+    test:
+      targets: [SendBetaTests]
