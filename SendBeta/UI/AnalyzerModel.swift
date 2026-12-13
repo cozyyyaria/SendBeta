@@ -41,6 +41,14 @@ final class AnalyzerModel {
     var insights: ClipInsights?
     /// Set by the view: lets a saved attempt keep its analysis results without a Save tap.
     @ObservationIgnored var context: ModelContext?
+    /// Route whose photo moves can be linked to this video (the saved attempt's, or the preselected one).
+    var linkRoute: Route?
+    /// Move (route-photo mark id) → video time.
+    var moveLinks: [Int: Int] = [:]
+    var moveLinksChanged = false
+    /// Where to open the video (e.g. "Watch in video" from a route-photo move).
+    @ObservationIgnored var pendingStartMs: Int?
+    var routeMoves: [RouteMove] { RouteMove.moves(of: linkRoute) }
     /// The Fall marker the analysis placed (removed again if the attempt is saved as a send).
     private var autoFallMarkerID: Int?
     var exactPose: PoseLandmarks?   // precise pose of the exact paused frame
@@ -63,7 +71,7 @@ final class AnalyzerModel {
 
     /// A new video that isn't saved yet, or markers changed on a saved attempt.
     var hasUnsavedWork: Bool {
-        (savedAttempt == nil && hasVideo) || markersChanged
+        (savedAttempt == nil && hasVideo) || markersChanged || moveLinksChanged
     }
 
     init() {
@@ -99,6 +107,8 @@ final class AnalyzerModel {
             title = attempt.route?.name ?? "Attempt"
             subtitle = "\(attempt.sent ? "Sent" : "Fell") · \(Fmt.shortDate(attempt.createdAt)) · \(Fmt.seconds(attempt.durationMs))"
             markers = BetaMarker.fromJSON(attempt.annotations)
+            linkRoute = attempt.route
+            moveLinks = MoveLinks.fromJSON(attempt.moveLinks)
             if let url = MediaFiles.videoURL(attempt.videoFileName) {
                 load(url, source: nil)
             } else {
@@ -137,6 +147,10 @@ final class AnalyzerModel {
                 markers.removeAll()
                 markersChanged = true
             }
+            if !moveLinks.isEmpty {
+                moveLinks.removeAll()
+                moveLinksChanged = true
+            }
             title = "My Beta"
             subtitle = "\(self.source) · Today, \(Fmt.timeOfDay(.now))"
         }
@@ -167,7 +181,13 @@ final class AnalyzerModel {
                 presentationSize = CGSize(width: abs(shown.width), height: abs(shown.height))
                 let seconds = duration.seconds
                 durationMs = seconds.isFinite ? max(1, Int(seconds * 1000)) : 1
-                seekExact(0)
+                if let start = pendingStartMs {
+                    pendingStartMs = nil
+                    positionMs = Double(min(start, durationMs))
+                    seekExact(positionMs)
+                } else {
+                    seekExact(0)
+                }
                 runAnalysis(url: url, durationMs: durationMs)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -369,6 +389,28 @@ final class AnalyzerModel {
         }
     }
 
+    // MARK: Route-photo moves
+
+    /// Links a move to the current moment of the video.
+    func linkMove(_ move: RouteMove) {
+        guard hasVideo else {
+            Toast.show("Import a video first, then link moves")
+            return
+        }
+        if isPlaying { pause(analyze: true) }
+        moveLinks[move.id] = Int(positionMs)
+        moveLinksChanged = true
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    func unlinkMove(_ move: RouteMove) {
+        guard let old = moveLinks.removeValue(forKey: move.id) else { return }
+        moveLinksChanged = true
+        Toast.undo("Move \(move.number) unlinked") { [weak self] in
+            self?.moveLinks[move.id] = old
+        }
+    }
+
     /// Pauses and jumps the video to a marker's moment.
     func jump(to ms: Int) {
         guard hasVideo else { return }
@@ -404,6 +446,11 @@ final class AnalyzerModel {
             on: route, sent: sent, note: note, durationMs: durationMs, videoFileName: fileName,
             source: videoURL != nil ? source : "Logged", annotations: BetaMarker.toJSON(markers), in: ctx
         )
+        if route === linkRoute, !moveLinks.isEmpty {
+            attempt.moveLinks = MoveLinks.toJSON(moveLinks)
+            try? ctx.save()
+        }
+        moveLinksChanged = false
         if let insights {
             attempt.highPoint = insights.highPoint
             attempt.fallTimeMs = sent ? nil : markers.first(where: { $0.type == .fall })?.timeMs
@@ -461,6 +508,8 @@ final class AnalyzerModel {
     func saveMarkers(in ctx: ModelContext) {
         guard let savedAttempt else { return }
         savedAttempt.annotations = BetaMarker.toJSON(markers)
+        savedAttempt.moveLinks = MoveLinks.toJSON(moveLinks)
+        moveLinksChanged = false
         if !savedAttempt.sent { savedAttempt.fallTimeMs = markers.first(where: { $0.type == .fall })?.timeMs }
         try? ctx.save()
         markersChanged = false

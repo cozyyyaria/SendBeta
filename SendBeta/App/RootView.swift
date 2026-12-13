@@ -17,6 +17,7 @@ enum AppRoute: Hashable {
     case capture(Route?)
     case analyzerNew(URL, source: String, route: Route?)
     case analyzerSaved(Attempt)
+    case analyzerAt(Attempt, ms: Int)
     case photoEditor(Route)
     case map(gym: Gym?)
     case compare(Route)
@@ -33,6 +34,8 @@ enum AppRoute: Hashable {
             AnalyzerView(savedAttempt: nil, videoURL: url, source: source, route: route)
         case .analyzerSaved(let attempt):
             AnalyzerView(savedAttempt: attempt, videoURL: nil, source: nil, route: attempt.route)
+        case .analyzerAt(let attempt, let ms):
+            AnalyzerView(savedAttempt: attempt, videoURL: nil, source: nil, route: attempt.route, startAtMs: ms)
         case .photoEditor(let route):
             RoutePhotoEditorView(route: route)
         case .map(let gym):

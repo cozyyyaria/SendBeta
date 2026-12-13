@@ -11,6 +11,8 @@ struct AnalyzerView: View {
     let source: String?
     /// Route to preselect when saving (e.g. opened from a route's "Log an attempt").
     let route: Route?
+    /// Open the video at this moment (from a linked route-photo move).
+    var startAtMs: Int? = nil
 
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
@@ -30,6 +32,7 @@ struct AnalyzerView: View {
                     controls
                     importButton
                     toolsCard
+                    if !model.routeMoves.isEmpty { movesCard }
                     insightCard
                 }
                 .padding(.horizontal, 16)
@@ -83,7 +86,12 @@ struct AnalyzerView: View {
                  ? "This video and its markers aren't saved yet."
                  : "You changed the markers on this attempt.")
         }
-        .task { model.context = ctx; model.start(savedAttempt: savedAttempt, videoURL: videoURL, source: source) }
+        .task {
+            model.context = ctx
+            model.pendingStartMs = startAtMs
+            if savedAttempt == nil { model.linkRoute = route }
+            model.start(savedAttempt: savedAttempt, videoURL: videoURL, source: source)
+        }
         .onDisappear { model.pause(analyze: false) }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
@@ -334,6 +342,59 @@ struct AnalyzerView: View {
                     .onTapGesture { model.jump(to: marker.timeMs) }
                 }
             }
+        }
+        .card()
+    }
+
+    /// The numbered moves from the route photo: tap one to link it to this moment of the video,
+    /// tap a linked one to jump there.
+    private var movesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Eyebrow("Route photo moves")
+            Text("Link each move to the video").font(.headline).foregroundStyle(Color.ink)
+            Text("Pause on a move, then tap its number. Linked moves jump the video there, and \"Watch in video\" on the route photo opens this moment.")
+                .font(.subheadline)
+                .foregroundStyle(Color.muted)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(model.routeMoves) { move in
+                        let linked = model.moveLinks[move.id]
+                        Button {
+                            if let linked { model.jump(to: linked) } else { model.linkMove(move) }
+                        } label: {
+                            VStack(spacing: 4) {
+                                Text("\(move.number)")
+                                    .font(.headline.weight(.heavy))
+                                    .foregroundStyle(Color.ink)
+                                    .frame(width: 40, height: 40)
+                                    .background(linked == nil ? Color.paper : move.kind.color, in: Circle())
+                                    .overlay(Circle().stroke(move.kind.color, lineWidth: linked == nil ? 2 : 0))
+                                Text(linked.map(Fmt.clock) ?? move.kind.label)
+                                    .font(.caption2.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(linked == nil ? Color.muted : Color.ink)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button { model.linkMove(move) } label: {
+                                Label("Link to \(Fmt.clock(Int(model.positionMs)))", systemImage: "link")
+                            }
+                            if let linked {
+                                Button { model.jump(to: linked) } label: {
+                                    Label("Jump to \(Fmt.clock(linked))", systemImage: "play")
+                                }
+                                Button(role: .destructive) { model.unlinkMove(move) } label: {
+                                    Label("Unlink", systemImage: "xmark")
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            Text("\(model.moveLinks.count) of \(model.routeMoves.count) moves linked · touch and hold a move to relink or unlink")
+                .font(.caption)
+                .foregroundStyle(Color.muted)
         }
         .card()
     }

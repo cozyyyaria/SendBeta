@@ -175,6 +175,7 @@ struct RoutePhotoEditorView: View {
     @State private var confirmClear = false
     @State private var confirmLeave = false
     @State private var loaded = false
+    @State private var watching: AppRoute?
 
     private enum NotePrompt {
         case add(NormPoint)
@@ -219,6 +220,11 @@ struct RoutePhotoEditorView: View {
                     notePrompt = .edit(mark.id)
                 }
             }
+            if mark.kind.isMove, let link = latestLink(for: mark) {
+                Button("Watch in video (attempt #\(link.number), \(Fmt.clock(link.ms)))") {
+                    watching = .analyzerAt(link.attempt, ms: link.ms)
+                }
+            }
             if mark.kind.isMove {
                 let other: RouteMarkKind = mark.kind == .hand ? .foot : .hand
                 Button("Change to \(other.label.lowercased())") {
@@ -240,11 +246,23 @@ struct RoutePhotoEditorView: View {
         } message: {
             Text("You can still undo this before saving.")
         }
+        .navigationDestination(item: $watching) { $0.view }
         .confirmationDialog("Save your markers?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Save") { save() }
             Button("Discard", role: .destructive) { dismiss() }
             Button("Keep editing", role: .cancel) {}
         }
+    }
+
+    /// The newest attempt that linked this move to a moment of its video.
+    private func latestLink(for mark: RouteMark) -> (attempt: Attempt, number: Int, ms: Int)? {
+        let ordered = route.attempts.sorted { $0.createdAt < $1.createdAt }
+        for (index, attempt) in ordered.enumerated().reversed() where attempt.videoFileName != nil {
+            if let ms = MoveLinks.fromJSON(attempt.moveLinks)[mark.id] {
+                return (attempt, index + 1, ms)
+            }
+        }
+        return nil
     }
 
     private var topBar: some View {

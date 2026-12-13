@@ -153,6 +153,8 @@ final class Attempt {
     var fallTimeMs: Int?
     /// Hip path over time as compact JSON (see HipTrack), used to compare attempts.
     var hipPath: String?
+    /// Route-photo move → moment in this video (see MoveLinks).
+    var moveLinks: String?
 
     init(sent: Bool, note: String, durationMs: Int, videoFileName: String?, source: String,
          createdAt: Date = .now, annotations: String? = nil) {

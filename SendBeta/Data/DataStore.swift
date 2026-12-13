@@ -89,12 +89,13 @@ struct AttemptSnapshot {
     let highPoint: Double?
     let fallTimeMs: Int?
     let hipPath: String?
+    let moveLinks: String?
 
     @MainActor
     init(_ a: Attempt) {
         sent = a.sent; note = a.note; durationMs = a.durationMs; videoFileName = a.videoFileName
         source = a.source; createdAt = a.createdAt; annotations = a.annotations
-        highPoint = a.highPoint; fallTimeMs = a.fallTimeMs; hipPath = a.hipPath
+        highPoint = a.highPoint; fallTimeMs = a.fallTimeMs; hipPath = a.hipPath; moveLinks = a.moveLinks
     }
 
     @MainActor
@@ -107,6 +108,7 @@ struct AttemptSnapshot {
         a.highPoint = highPoint
         a.fallTimeMs = fallTimeMs
         a.hipPath = hipPath
+        a.moveLinks = moveLinks
         return a
     }
 }
