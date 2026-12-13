@@ -67,7 +67,7 @@ struct RouteFormView: View {
                         } else {
                             ForEach(Grades.circuits) { c in
                                 Label { Text("\(c.name)  \(c.rangeLabel)") } icon: {
-                                    Image(systemName: "circle.fill").foregroundStyle(c.color)
+                                    Image(uiImage: c.swatch)
                                 }
                                 .tag(c.name)
                             }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Route grades: either the V-scale ("V0" … "V10") or a gym's colour circuit ("Yellow", "Blue"…).
 /// Circuits cover a range of V grades, so each colour also has an approximate V value: that is
@@ -17,6 +18,34 @@ enum Grades {
         let hex: UInt32
         var id: String { name }
         var color: Color { Color(hex: hex) }
+        var uiColor: UIColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        /// Perceived brightness 0…1, to pick dark or white text on this colour.
+        var luminance: Double {
+            let r = Double((hex >> 16) & 0xFF) / 255, g = Double((hex >> 8) & 0xFF) / 255, b = Double(hex & 0xFF) / 255
+            return 0.299 * r + 0.587 * g + 0.114 * b
+        }
+        var isLight: Bool { luminance > 0.6 }
+        /// Text / icon colour that reads on top of this colour.
+        var onColor: Color { isLight ? .ink : .white }
+        /// Colour for icons drawn on a white background (very light colours would vanish).
+        var tintOnWhite: Color { luminance > 0.75 ? .ink : color }
+
+        /// A filled circle in this colour that keeps its colour inside pickers and menus
+        /// (SF Symbols there are drawn in one colour, so a "yellow" circle would show black).
+        var swatch: UIImage {
+            let size = CGSize(width: 18, height: 18)
+            return UIGraphicsImageRenderer(size: size).image { ctx in
+                let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1)
+                uiColor.setFill()
+                ctx.cgContext.fillEllipse(in: rect)
+                UIColor.black.withAlphaComponent(0.3).setStroke()
+                ctx.cgContext.setLineWidth(1)
+                ctx.cgContext.strokeEllipse(in: rect)
+            }.withRenderingMode(.alwaysOriginal)
+        }
         var approxV: Double { Double(lowV + highV) / 2 }
         var rangeLabel: String { lowV == highV ? "≈V\(lowV)" : "≈V\(lowV)–\(highV)" }
     }
@@ -56,4 +85,11 @@ enum Grades {
         guard let c = circuit(grade) else { return grade }
         return "\(c.name) (\(c.rangeLabel))"
     }
+}
+
+extension Route {
+    /// Background colour for this route: its circuit colour, or the V-grade colour bucket.
+    var fillColor: Color { Grades.circuit(grade)?.color ?? RouteStyle.fill(color) }
+    /// Icon colour on a white background.
+    var tintColor: Color { Grades.circuit(grade)?.tintOnWhite ?? RouteStyle.tint(color) }
 }

@@ -135,20 +135,16 @@ struct GradeBadge: View {
     var large = false
 
     var body: some View {
-        HStack(spacing: large ? 6 : 4) {
-            if let circuit = Grades.circuit(grade) {
-                // Circuit grades show the hold colour itself, with an outline so white/yellow read
-                Circle().fill(circuit.color)
-                    .overlay(Circle().stroke(Color.ink.opacity(0.35), lineWidth: 1))
-                    .frame(width: large ? 14 : 9, height: large ? 14 : 9)
-            }
-            Text(grade)
-        }
+        // Circuit grades are drawn in the hold colour itself (a yellow badge for "Yellow")
+        let circuit = Grades.circuit(grade)
+        let veryLight = (circuit?.luminance ?? 0) > 0.9
+        Text(grade)
             .font(.system(size: large ? 22 : 13, weight: .heavy, design: .rounded))
-            .foregroundStyle(Color.ink)
+            .foregroundStyle(circuit?.onColor ?? Color.ink)
             .padding(.horizontal, large ? 14 : 9)
             .padding(.vertical, large ? 8 : 4)
-            .background(RouteStyle.fill(color), in: Capsule())
+            .background(circuit?.color ?? RouteStyle.fill(color), in: Capsule())
+            .overlay(Capsule().stroke(Color.ink.opacity(veryLight ? 0.25 : 0), lineWidth: 1))
     }
 }
 

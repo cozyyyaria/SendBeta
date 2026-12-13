@@ -152,7 +152,8 @@ struct RouteDetailView: View {
     private var banner: some View {
         VStack(alignment: .leading, spacing: 14) {
             ZStack(alignment: .bottomLeading) {
-                LinearGradient(colors: [RouteStyle.fill(route.color), RouteStyle.fill(route.color).opacity(0.45)],
+                LinearGradient(colors: Grades.circuit(route.grade).map { [$0.color.opacity(0.55), $0.color.opacity(0.18)] }
+                               ?? [RouteStyle.fill(route.color), RouteStyle.fill(route.color).opacity(0.45)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                 Image(systemName: "figure.climbing")
                     .font(.system(size: 120))

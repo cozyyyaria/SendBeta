@@ -136,10 +136,10 @@ struct RouteRow: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
-                RouteStyle.fill(route.color).opacity(0.25)
+                route.fillColor.opacity(0.25)
                 Image(systemName: "figure.climbing")
                     .font(.title2)
-                    .foregroundStyle(RouteStyle.tint(route.color))
+                    .foregroundStyle(route.tintColor)
                 if route.photoFileName != nil {
                     RoutePhotoThumb(fileName: route.photoFileName, maxPixel: 160)
                 }
