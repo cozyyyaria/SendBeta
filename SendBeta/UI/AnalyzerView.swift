@@ -375,9 +375,30 @@ struct AnalyzerView: View {
     }
 
     private var insightCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Eyebrow("Movement insight")
-            Text(model.summary).font(.subheadline).foregroundStyle(Color.ink)
+            if let insights = model.insights {
+                HStack(spacing: 8) {
+                    InsightStat(value: Fmt.seconds(insights.timeOnWallMs), caption: "on the wall")
+                    InsightStat(value: "\(Int(insights.highPoint * 100))%", caption: "high point")
+                    InsightStat(value: "\(insights.rests.count)", caption: insights.rests.count == 1 ? "rest" : "rests")
+                    InsightStat(value: insights.fallTimeMs.map(Fmt.clock) ?? "–", caption: "fell at",
+                                tint: insights.fallTimeMs == nil ? .ink : .coral)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(insights.sentences(markers: model.markers, sent: model.savedAttempt?.sent), id: \.self) { line in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Circle().fill(Color.limeDark).frame(width: 6, height: 6)
+                            Text(line).font(.subheadline).foregroundStyle(Color.ink)
+                        }
+                    }
+                }
+                Text("High point is where your highest hand got to, as a share of the video's height.")
+                    .font(.caption2)
+                    .foregroundStyle(Color.muted)
+            } else {
+                Text(model.summary).font(.subheadline).foregroundStyle(Color.ink)
+            }
         }
         .card()
     }
@@ -508,5 +529,25 @@ struct AnalyzerOverlay: View {
         Self.drawPin(ctx, at: p(0.36, 0.82), label: "START", color: BetaMarkerType.start.color)
         Self.drawPin(ctx, at: p(0.28, 0.20), label: "CRUX", color: BetaMarkerType.crux.color)
         Self.drawPin(ctx, at: p(0.50, 0.15), label: "FINISH", color: BetaMarkerType.top.color)
+    }
+}
+
+private struct InsightStat: View {
+    let value: String
+    let caption: String
+    var tint: Color = .ink
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.system(.title3, design: .rounded).weight(.heavy))
+                .foregroundStyle(tint)
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+            Text(caption).font(.caption2).foregroundStyle(Color.muted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(Color.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

@@ -37,6 +37,8 @@ final class AnalyzerModel {
 
     // Pose analysis (Apple Vision)
     var clip: ClipAnalysis?
+    /// Plain-language facts about the attempt, once the whole clip has been analysed.
+    var insights: ClipInsights?
     var exactPose: PoseLandmarks?   // precise pose of the exact paused frame
     var analysisDone = false
     var badge = "Pose tracking preview"
@@ -118,6 +120,7 @@ final class AnalyzerModel {
         analysisTask?.cancel()
         frameTask?.cancel()
         clip = nil
+        insights = nil
         exactPose = nil
         analysisDone = false
         positionMs = 0
@@ -287,6 +290,7 @@ final class AnalyzerModel {
                     onPartial: { [weak self] partial in self?.clip = partial } // skeleton shows up right away
                 )
                 clip = result
+                insights = result.insights
                 analysisDone = true
                 badge = result.frames.isEmpty ? "No climber detected"
                     : "Pose tracked · \(result.frames.count)/\(result.sampledFrames) frames"

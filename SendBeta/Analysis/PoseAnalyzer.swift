@@ -216,17 +216,11 @@ struct ClipAnalysis: Sendable {
         return out
     }
 
+    /// Time on wall, height, rests and falls (from the smoothed frames, so jitter isn't a "fall").
+    var insights: ClipInsights? { ClipInsights(frames: smoothed, sampledFrames: sampledFrames) }
+
     func summary(durationMs: Int) -> String {
-        if frames.isEmpty { return "No climber detected. Try a clip where the whole body is visible." }
-        let coverage = frames.count * 100 / max(sampledFrames, 1)
-        let climbedPct: Int
-        if hipPath.count >= 2, let top = hipPath.map(\.y).min() {
-            climbedPct = max(Int((hipPath[0].y - top) * 100), 0)
-        } else {
-            climbedPct = 0
-        }
-        let reachPct = frames.compactMap(\.highestHandY).min().map { Int((1 - $0) * 100) } ?? 0
-        return "Pose detected in \(frames.count) of \(sampledFrames) frames (\(coverage)%) over \(durationMs / 1000)s.\n"
-            + "Hips moved up \(climbedPct)% of the frame · highest reach at \(reachPct)% of the frame height."
+        guard insights != nil else { return "No climber detected. Try a clip where the whole body is visible." }
+        return "Tracked over \(durationMs / 1000)s of video."
     }
 }
