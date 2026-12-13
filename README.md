@@ -1,17 +1,17 @@
 # SendBeta for iOS
 
-A native SwiftUI version of the SendBeta Android app, with the same screens and features.
+A native SwiftUI version of the [SendBeta Android app](https://github.com/cozyyyaria/SendBeta), with the same screens and features, plus more.
 
 ## Run it
 
-1. On a Mac with **Xcode 16 or newer**, open `ios/SendBeta.xcodeproj`.
+1. On a Mac with **Xcode 16 or newer**, open `SendBeta.xcodeproj`.
 2. Select the **SendBeta** target → **Signing & Capabilities** → pick your **Team** (a free Apple ID works for running on your own iPhone).
 3. Choose an iPhone simulator or your iPhone and press **Run** (⌘R).
 
 Requires **iOS 17** or later. There are no third-party dependencies.
 
 > If Xcode refuses to open the project, regenerate it with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
-> `brew install xcodegen && cd ios && xcodegen`
+> `brew install xcodegen && xcodegen`
 
 ### Testing tips
 - **Simulator:** there's no camera, so use **Import** with a video. Drag an `.mp4` onto the simulator to add it to Photos first. Set a Toronto location with **Features → Location → Custom Location** (e.g. 43.6453, -79.3806).
@@ -68,7 +68,7 @@ Marker data (video annotations and route-photo marks) uses **the same JSON forma
 ## Project layout
 
 ```
-ios/
+SendBeta-iOS/
 ├── SendBeta.xcodeproj
 ├── project.yml              # XcodeGen fallback
 └── SendBeta/
