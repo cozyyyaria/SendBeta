@@ -11,6 +11,8 @@ struct CaptureView: View {
     @State private var recordedURL: URL?
     @State private var importing = false
     @State private var pushed: AppRoute?
+    @State private var showTripod = false
+    @State private var tripodURL: URL?
 
     var body: some View {
         ZStack {
@@ -48,6 +50,14 @@ struct CaptureView: View {
         }) {
             CameraPicker(mode: .video, onVideo: { url in recordedURL = url })
                 .ignoresSafeArea()
+        }
+        .fullScreenCover(isPresented: $showTripod, onDismiss: {
+            if let url = tripodURL {
+                tripodURL = nil
+                pushed = .analyzerNew(url, source: "Tripod recording", route: route)
+            }
+        }) {
+            TripodView { url in tripodURL = url }
         }
     }
 
@@ -127,10 +137,15 @@ struct CaptureView: View {
             .accessibilityLabel("Record")
             Spacer()
             Button {
-                Toast.show("Switch front/back camera inside the camera once recording starts")
+                if CameraPicker.isAvailable {
+                    showTripod = true
+                } else {
+                    Toast.show("No camera here (simulator?). Import a video instead.")
+                }
             } label: {
-                controlLabel("Flip", systemImage: "arrow.triangle.2.circlepath.camera")
+                controlLabel("Tripod", systemImage: "camera.metering.center.weighted")
             }
+            .accessibilityHint("Records by itself when a climber steps into the frame")
         }
         .padding(.horizontal, 12)
     }
