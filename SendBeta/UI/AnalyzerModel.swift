@@ -407,6 +407,7 @@ final class AnalyzerModel {
         if let insights {
             attempt.highPoint = insights.highPoint
             attempt.fallTimeMs = sent ? nil : markers.first(where: { $0.type == .fall })?.timeMs
+            attempt.hipPath = clip?.hipTrack.toJSON()
             try? ctx.save()
         }
         savedAttempt = attempt
@@ -420,6 +421,10 @@ final class AnalyzerModel {
     private func applyAnalysisResults() {
         guard let insights else { return }
         if let attempt = savedAttempt {
+            if attempt.hipPath == nil, let clip {
+                attempt.hipPath = clip.hipTrack.toJSON()
+                try? context?.save()
+            }
             guard attempt.highPoint == nil else { return }
             attempt.highPoint = insights.highPoint
             attempt.fallTimeMs = attempt.sent ? nil : insights.fallTimeMs

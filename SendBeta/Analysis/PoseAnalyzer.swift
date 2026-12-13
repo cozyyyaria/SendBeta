@@ -216,6 +216,9 @@ struct ClipAnalysis: Sendable {
         return out
     }
 
+    /// Hip path with times, kept on the attempt for comparing (smoothed, like the drawn path).
+    var hipTrack: HipTrack { HipTrack(frames: smoothed) }
+
     /// Time on wall, height, rests and falls (from the smoothed frames, so jitter isn't a "fall").
     var insights: ClipInsights? { ClipInsights(frames: smoothed, sampledFrames: sampledFrames) }
 

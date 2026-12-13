@@ -151,6 +151,8 @@ final class Attempt {
     /// and when the climber came off (nil = no fall found). nil highPoint = not analysed yet.
     var highPoint: Double?
     var fallTimeMs: Int?
+    /// Hip path over time as compact JSON (see HipTrack), used to compare attempts.
+    var hipPath: String?
 
     init(sent: Bool, note: String, durationMs: Int, videoFileName: String?, source: String,
          createdAt: Date = .now, annotations: String? = nil) {

@@ -52,6 +52,14 @@ struct RouteDetailView: View {
                 if route.attempts.contains(where: { $0.highPoint != nil }) {
                     HighPointChart(attempts: attempts.reversed())
                 }
+                if route.attempts.filter({ $0.videoFileName != nil }).count >= 2 {
+                    Button {
+                        pushed = .compare(route)
+                    } label: {
+                        Label("Compare two attempts", systemImage: "rectangle.split.2x1")
+                    }
+                    .buttonStyle(OutlineButtonStyle())
+                }
                 historyCard
             }
             .padding(.horizontal, 16)
