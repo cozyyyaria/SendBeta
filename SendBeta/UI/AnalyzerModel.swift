@@ -31,6 +31,8 @@ final class AnalyzerModel {
     // Markers
     var markers: [BetaMarker] = []
     var markersChanged = false
+    /// 0…1 while a video is being copied into the app on save (nil otherwise).
+    var saveProgress: Double?
     var placingType: BetaMarkerType?
 
     // Pose analysis (Apple Vision)
@@ -367,10 +369,18 @@ final class AnalyzerModel {
     /// Saves a new attempt (and a copy of the video) to the database.
     func saveNew(route: Route, sent: Bool, note: String, in ctx: ModelContext) async {
         pause(analyze: false)
-        Toast.show("Saving…")
         var fileName: String?
         if let url = videoURL {
-            fileName = await Task.detached(priority: .userInitiated) { MediaFiles.storeVideo(from: url) }.value
+            saveProgress = 0
+            fileName = await Task.detached(priority: .userInitiated) {
+                MediaFiles.storeVideo(from: url) { value in
+                    Task { @MainActor [weak self] in self?.saveProgress = value }
+                }
+            }.value
+            saveProgress = nil
+            if fileName == nil {
+                Toast.show("Couldn't save the video (is the phone full?). Saved the attempt without it.")
+            }
         }
         let attempt = DataStore.logAttempt(
             on: route, sent: sent, note: note, durationMs: durationMs, videoFileName: fileName,

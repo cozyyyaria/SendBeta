@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AboutView: View {
     private let repoURL = URL(string: "https://github.com/cozyyyaria/SendBeta")!
+    @State private var storageUsed: String = "…"
 
     var body: some View {
         ScrollView {
@@ -46,6 +47,15 @@ struct AboutView: View {
                 }
                 .card()
 
+                VStack(alignment: .leading, spacing: 12) {
+                    Eyebrow("Storage")
+                    detailRow("Videos & photos on this iPhone", storageUsed)
+                    Text("Deleting an attempt or route also deletes its video and photo.")
+                        .font(.caption)
+                        .foregroundStyle(Color.muted)
+                }
+                .card()
+
                 Link(destination: repoURL) {
                     Label("View GitHub repository", systemImage: "chevron.left.forwardslash.chevron.right")
                 }
@@ -54,6 +64,10 @@ struct AboutView: View {
             .padding(20)
         }
         .background(Color.paper)
+        .task {
+            let bytes = await Task.detached { MediaFiles.storageUsedBytes() }.value
+            storageUsed = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        }
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
     }

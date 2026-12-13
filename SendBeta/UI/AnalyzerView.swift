@@ -41,6 +41,21 @@ struct AnalyzerView: View {
             }
         }
         .background(Color.paper)
+        .overlay {
+            if let progress = model.saveProgress {
+                ZStack {
+                    Color.black.opacity(0.35).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        Text("Saving video…").font(.headline).foregroundStyle(Color.ink)
+                        ProgressView(value: progress).tint(.ink)
+                        Text("\(Int(progress * 100))%").font(.caption.monospacedDigit()).foregroundStyle(Color.muted)
+                    }
+                    .padding(22)
+                    .frame(width: 260)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+            }
+        }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         // Custom back button (this also turns off swipe-back) so unsaved work is never lost silently

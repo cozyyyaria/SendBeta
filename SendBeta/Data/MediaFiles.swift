@@ -31,16 +31,45 @@ enum MediaFiles {
         return fm.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Copies a picked or recorded video into app storage (picker/camera files are temporary).
-    /// Returns the new file name.
-    static func storeVideo(from source: URL) -> String? {
+    /// Copies a picked or recorded video into app storage (picker/camera files are temporary),
+    /// in 4 MB chunks so [progress] (0…1) can be shown for long clips. Returns the new file name.
+    static func storeVideo(from source: URL, progress: (Double) -> Void = { _ in }) -> String? {
         let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
         let name = "attempt_\(timestamp()).\(ext)"
+        let destination = videosDir.appendingPathComponent(name)
+        let total = (try? fm.attributesOfItem(atPath: source.path)[.size] as? NSNumber)?.int64Value ?? 0
         do {
-            try fm.copyItem(at: source, to: videosDir.appendingPathComponent(name))
+            let input = try FileHandle(forReadingFrom: source)
+            defer { try? input.close() }
+            guard fm.createFile(atPath: destination.path, contents: nil) else { return nil }
+            let output = try FileHandle(forWritingTo: destination)
+            defer { try? output.close() }
+            var copied: Int64 = 0
+            var lastReported = -1
+            while let chunk = try input.read(upToCount: 4 * 1024 * 1024), !chunk.isEmpty {
+                try output.write(contentsOf: chunk)
+                copied += Int64(chunk.count)
+                if total > 0 {
+                    let pct = Int(copied * 100 / total)
+                    if pct != lastReported {
+                        lastReported = pct
+                        progress(Double(min(pct, 100)) / 100)
+                    }
+                }
+            }
+            progress(1)
             return name
         } catch {
+            try? fm.removeItem(at: destination)
             return nil
+        }
+    }
+
+    /// Bytes used by saved videos and route photos (shown in About).
+    static func storageUsedBytes() -> Int64 {
+        [videosDir, photosDir].reduce(0) { sum, dir in
+            let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            return sum + files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         }
     }
 
