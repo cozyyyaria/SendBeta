@@ -58,8 +58,8 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
 /// Gyms map: all 12 Toronto climbing gyms from the database, numbered pins and chips,
 /// distance from you (or downtown), open/closed from real hours, and directions.
 struct GymsMapView: View {
-    /// Open with a gym preselected, e.g. "Basecamp Queen West · Queen West" from a route.
-    var focusGymLabel: String?
+    /// Open with a gym preselected (a route's "View on map").
+    var focusGym: Gym?
 
     @Query(sort: \Gym.sortOrder) private var gyms: [Gym]
     @State private var position: MapCameraPosition = .automatic
@@ -216,9 +216,9 @@ struct GymsMapView: View {
     private func setUp() {
         guard !didSetUp, !gyms.isEmpty else { return }
         didSetUp = true
-        if let label = focusGymLabel {
+        if let focusGym, let index = gyms.firstIndex(where: { $0.persistentModelID == focusGym.persistentModelID }) {
             // Opened from a route ("View on map"): zoom to that gym
-            selected = findGymIndex(label)
+            selected = index
             position = .region(region(around: gyms[selected].coordinate, meters: 3000))
         } else {
             position = .automatic // fits every gym on screen
@@ -257,15 +257,6 @@ struct GymsMapView: View {
 
     private func region(around center: CLLocationCoordinate2D, meters: CLLocationDistance) -> MKCoordinateRegion {
         MKCoordinateRegion(center: center, latitudinalMeters: meters, longitudinalMeters: meters)
-    }
-
-    /// Matches a route's gym label like "Joe Rockhead's · Liberty Village" to a gym in the list.
-    private func findGymIndex(_ label: String) -> Int {
-        let parts = label.split(separator: "·").map { $0.trimmingCharacters(in: .whitespaces) }
-        let brand = parts.first ?? ""
-        let area = parts.count > 1 ? parts[1] : ""
-        let sameBrand = gyms.indices.filter { gyms[$0].name.localizedCaseInsensitiveContains(brand) }
-        return sameBrand.first { gyms[$0].area.localizedCaseInsensitiveContains(area) } ?? sameBrand.first ?? 0
     }
 
     private func openDirections(_ gym: Gym) {

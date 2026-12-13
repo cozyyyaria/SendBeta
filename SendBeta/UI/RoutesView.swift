@@ -4,7 +4,9 @@ import SwiftData
 /// Routes: full CRUD, search by name/gym/grade/style, filter chips, swipe to edit or delete.
 struct RoutesView: View {
     @Query(sort: \Route.createdAt, order: .reverse) private var routes: [Route]
+    @Query(sort: \Gym.sortOrder) private var gyms: [Gym]
     @Environment(\.modelContext) private var ctx
+    @State private var gymFilter: PersistentIdentifier?
 
     @State private var search = ""
     @State private var filter: String?
@@ -19,12 +21,13 @@ struct RoutesView: View {
         return routes.filter { route in
             let matchesChip = filter.map { tag in route.tagList.contains { $0.caseInsensitiveCompare(tag) == .orderedSame } } ?? true
             let haystack = "\(route.name) \(route.gymLabel) \(route.grade) \(route.tags)".lowercased()
-            return matchesChip && (query.isEmpty || haystack.contains(query))
+            let matchesGym = gymFilter == nil || route.gym?.persistentModelID == gymFilter
+            return matchesChip && matchesGym && (query.isEmpty || haystack.contains(query))
         }
     }
 
     private var subtitle: String {
-        if search.isEmpty && filter == nil {
+        if search.isEmpty && filter == nil && gymFilter == nil {
             let gyms = Set(routes.map(\.gymLabel)).count
             return "\(routes.count) routes saved across \(gyms) gyms"
         }
@@ -91,6 +94,20 @@ struct RoutesView: View {
         .navigationTitle("Routes")
         .searchable(text: $search, prompt: "Search routes or gyms…")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Menu {
+                    Picker("Gym", selection: $gymFilter) {
+                        Text("All gyms").tag(PersistentIdentifier?.none)
+                        ForEach(gyms) { gym in
+                            Text(gym.label).tag(Optional(gym.persistentModelID))
+                        }
+                    }
+                } label: {
+                    Image(systemName: gymFilter == nil
+                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .accessibilityLabel("Filter by gym")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showAdd = true } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Add route")

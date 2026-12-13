@@ -12,7 +12,7 @@ struct RouteFormView: View {
     @Query(sort: \Gym.sortOrder) private var gyms: [Gym]
 
     @State private var name = ""
-    @State private var gymLabel = ""
+    @State private var gymID: PersistentIdentifier?   // nil = "Other gym"
     @State private var grade = "V3"
     @State private var tags: Set<String> = []
     @State private var rating = 3
@@ -21,12 +21,6 @@ struct RouteFormView: View {
     @State private var confirmDelete = false
     @State private var loaded = false
 
-    private var gymOptions: [String] {
-        var labels = gyms.map(\.label)
-        if let existing, !labels.contains(existing.gymLabel) { labels.insert(existing.gymLabel, at: 0) }
-        if labels.isEmpty { labels = ["Other gym"] } // never leave the picker empty
-        return labels
-    }
 
     /// The style tags, plus any other tag the route already had.
     private var tagOptions: [String] {
@@ -45,8 +39,11 @@ struct RouteFormView: View {
                     }
                 }
                 Section("Where & how hard") {
-                    Picker("Gym", selection: $gymLabel) {
-                        ForEach(gymOptions, id: \.self) { Text($0).tag($0) }
+                    Picker("Gym", selection: $gymID) {
+                        ForEach(gyms) { gym in
+                            Text(gym.label).tag(Optional(gym.persistentModelID))
+                        }
+                        Text("Other gym").tag(PersistentIdentifier?.none)
                     }
                     Picker("Grade", selection: $grade) {
                         ForEach(RouteStyle.grades, id: \.self) { Text($0).tag($0) }
@@ -106,13 +103,13 @@ struct RouteFormView: View {
         loaded = true
         if let existing {
             name = existing.name
-            gymLabel = existing.gymLabel
+            gymID = existing.gym?.persistentModelID
             grade = existing.grade
             tags = Set(existing.tagList)
             rating = min(max(existing.rating, 1), 5)
             notes = existing.notes
         } else {
-            gymLabel = gymOptions.first ?? "Other gym"
+            gymID = gyms.first?.persistentModelID
         }
     }
 
@@ -123,21 +120,20 @@ struct RouteFormView: View {
             return
         }
         let tagString = tagOptions.filter { tags.contains($0) }.joined(separator: ",")
-        let label = gymLabel.isEmpty ? (gymOptions.first ?? "Other gym") : gymLabel
+        let gym = gyms.first { $0.persistentModelID == gymID }
         let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let route: Route
         if let existing {
             existing.name = trimmed
-            existing.gymLabel = label
+            existing.gym = gym
             existing.grade = grade
-            existing.color = Route.colorForGrade(grade)
             existing.tags = tagString
             existing.rating = rating
             existing.notes = cleanNotes
             route = existing
         } else {
-            route = Route(name: trimmed, gymLabel: label, grade: grade, tags: tagString, rating: rating, notes: cleanNotes)
+            route = Route(name: trimmed, gym: gym, grade: grade, tags: tagString, rating: rating, notes: cleanNotes)
             ctx.insert(route)
         }
         // Saving right away gives a new route its permanent id (pickers select it by id)

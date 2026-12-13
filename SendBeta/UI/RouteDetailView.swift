@@ -260,7 +260,7 @@ struct RouteDetailView: View {
     private var actions: some View {
         HStack(spacing: 10) {
             Button {
-                pushed = .map(gymLabel: route.gymLabel)
+                pushed = .map(gym: route.gym)
             } label: {
                 Label("View on map", systemImage: "map")
             }

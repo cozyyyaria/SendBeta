@@ -11,19 +11,21 @@ enum SeedData {
         let count = (try? ctx.fetchCount(FetchDescriptor<Gym>())) ?? 0
         guard count == 0 else { return }
 
-        for gym in makeGyms() { ctx.insert(gym) }
+        let gyms = makeGyms()
+        for gym in gyms { ctx.insert(gym) }
+        func gym(_ name: String) -> Gym? { gyms.first { $0.name == name } }
 
         let day: TimeInterval = 24 * 60 * 60
         let now = Date()
 
-        let pink = route(ctx, "The Pink Arête", "The Rock Oasis · Leslieville", "V5", "Arête,Balance", 4,
+        let pink = route(ctx, "The Pink Arête", gym("The Rock Oasis"), "V5", "Arête,Balance", 4,
                          "Keep the left hip glued in through the arête. Trust the right toe, then drive through the heel before reaching.",
                          now - 20 * day)
-        let dyno = route(ctx, "The Dyno Problem", "Basecamp Queen West · Queen West", "V4", "Dynamic,Overhang", 4,
+        let dyno = route(ctx, "The Dyno Problem", gym("Basecamp Queen West"), "V4", "Dynamic,Overhang", 4,
                          "Load the legs, look at the target hold, commit fully.", now - 15 * day)
-        let sloper = route(ctx, "Sloper Traverse", "Joe Rockhead's · Liberty Village", "V6", "Slopers,Overhang", 3,
+        let sloper = route(ctx, "Sloper Traverse", gym("Joe Rockhead's"), "V6", "Slopers,Overhang", 3,
                            "Hips close to the wall, keep tension through the toes.", now - 10 * day)
-        let quiet = route(ctx, "Quiet Feet", "Boulderz Etobicoke · Etobicoke", "V3", "Slab,Crimps", 5,
+        let quiet = route(ctx, "Quiet Feet", gym("Boulderz Etobicoke"), "V3", "Slab,Crimps", 5,
                           "Silent feet drill: place each foot once.", now - 6 * day)
 
         attempt(ctx, pink, false, "Fell at the crux", 18_000, now - 12 * day)
@@ -36,9 +38,9 @@ enum SeedData {
     }
 
     @MainActor
-    private static func route(_ ctx: ModelContext, _ name: String, _ gym: String, _ grade: String, _ tags: String,
+    private static func route(_ ctx: ModelContext, _ name: String, _ gym: Gym?, _ grade: String, _ tags: String,
                               _ rating: Int, _ notes: String, _ createdAt: Date) -> Route {
-        let r = Route(name: name, gymLabel: gym, grade: grade, tags: tags, rating: rating, notes: notes, createdAt: createdAt)
+        let r = Route(name: name, gym: gym, grade: grade, tags: tags, rating: rating, notes: notes, createdAt: createdAt)
         ctx.insert(r)
         return r
     }

@@ -18,7 +18,7 @@ enum AppRoute: Hashable {
     case analyzerNew(URL, source: String, route: Route?)
     case analyzerSaved(Attempt)
     case photoEditor(Route)
-    case map(gymLabel: String)
+    case map(gym: Gym?)
     case about
 
     @MainActor @ViewBuilder
@@ -34,8 +34,8 @@ enum AppRoute: Hashable {
             AnalyzerView(savedAttempt: attempt, videoURL: nil, source: nil, route: attempt.route)
         case .photoEditor(let route):
             RoutePhotoEditorView(route: route)
-        case .map(let label):
-            GymsMapView(focusGymLabel: label)
+        case .map(let gym):
+            GymsMapView(focusGym: gym)
         case .about:
             AboutView()
         }
@@ -67,7 +67,7 @@ struct RootView: View {
                 .tabItem { Label("Capture", systemImage: "video.fill") }
                 .tag(AppTab.capture)
 
-            NavigationStack { GymsMapView(focusGymLabel: nil).appDestinations() }
+            NavigationStack { GymsMapView(focusGym: nil).appDestinations() }
                 .tabItem { Label("Gyms", systemImage: "map.fill") }
                 .tag(AppTab.gyms)
         }
