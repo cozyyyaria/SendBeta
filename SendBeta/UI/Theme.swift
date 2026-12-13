@@ -267,45 +267,105 @@ struct FlowLayout: Layout {
     }
 }
 
-/// Short message at the bottom of the screen (Android Toast).
+/// Short message at the bottom of the screen. With an action (e.g. Undo) it becomes a snackbar:
+/// it stays a little longer and the button can be tapped.
 @MainActor
 @Observable
 final class Toast {
     static let shared = Toast()
 
+    struct Action {
+        let title: String
+        let perform: @MainActor () -> Void
+    }
+
     private(set) var message: String?
+    private(set) var action: Action?
+    /// Bumped for every message so a newer one is never hidden by an older timer.
+    private(set) var serial = 0
     @ObservationIgnored private var hideTask: Task<Void, Never>?
+    /// Runs when a snackbar goes away without its action being tapped (e.g. really delete files).
+    @ObservationIgnored private var onExpire: (@MainActor () -> Void)?
 
-    static func show(_ message: String) { shared.present(message) }
+    static func show(_ message: String) { shared.present(message, action: nil, onExpire: nil) }
 
-    private func present(_ text: String) {
-        withAnimation(.spring(duration: 0.3)) { message = text }
+    /// Snackbar with a button. [onExpire] runs if the button wasn't tapped (or another message replaced it).
+    static func show(_ message: String, actionTitle: String, action: @escaping @MainActor () -> Void,
+                     onExpire: (@MainActor () -> Void)? = nil) {
+        shared.present(message, action: Action(title: actionTitle, perform: action), onExpire: onExpire)
+    }
+
+    static func undo(_ message: String, undo: @escaping @MainActor () -> Void,
+                     onExpire: (@MainActor () -> Void)? = nil) {
+        show(message, actionTitle: "Undo", action: undo, onExpire: onExpire)
+    }
+
+    func tapAction() {
+        guard let action else { return }
+        onExpire = nil
+        action.perform()
+        dismiss()
+    }
+
+    private func present(_ text: String, action: Action?, onExpire: (@MainActor () -> Void)?) {
+        // A previous snackbar that is replaced counts as expired: commit what it was holding back.
+        let previous = self.onExpire
+        self.onExpire = onExpire
+        previous?()
+        serial += 1
+        withAnimation(.spring(duration: 0.3)) {
+            message = text
+            self.action = action
+        }
         hideTask?.cancel()
+        let duration: Duration = action == nil ? .seconds(2.2) : .seconds(5)
         hideTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2.2))
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.3)) { self.message = nil }
+            self.dismiss()
+        }
+    }
+
+    private func dismiss() {
+        hideTask?.cancel()
+        let expire = onExpire
+        onExpire = nil
+        expire?()
+        withAnimation(.easeOut(duration: 0.3)) {
+            message = nil
+            action = nil
         }
     }
 }
 
 struct ToastOverlay: View {
     var body: some View {
+        let toast = Toast.shared
         VStack {
             Spacer()
-            if let message = Toast.shared.message {
-                Text(message)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(Color.ink.opacity(0.92), in: Capsule())
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 64)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            if let message = toast.message {
+                HStack(spacing: 14) {
+                    Text(message)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(toast.action == nil ? .center : .leading)
+                    if let action = toast.action {
+                        Spacer(minLength: 0)
+                        Button(action.title) { toast.tapAction() }
+                            .font(.subheadline.weight(.heavy))
+                            .foregroundStyle(Color.lime)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .frame(maxWidth: toast.action == nil ? nil : .infinity)
+                .background(Color.ink.opacity(0.94), in: RoundedRectangle(cornerRadius: toast.action == nil ? 24 : 16, style: .continuous))
+                .padding(.horizontal, toast.action == nil ? 24 : 16)
+                .padding(.bottom, 64)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .id(toast.serial)
+                .allowsHitTesting(toast.action != nil)
             }
         }
-        .allowsHitTesting(false)
     }
 }

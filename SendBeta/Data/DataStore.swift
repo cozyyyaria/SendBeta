@@ -5,15 +5,19 @@ import SwiftData
 @MainActor
 enum DataStore {
 
-    /// Deletes a route, its attempts and every file they saved.
+    /// Deletes a route and its attempts, with an Undo snackbar. Their video and photo files are
+    /// only removed from disk once the snackbar has gone, so Undo can bring everything back.
     static func delete(_ route: Route, in ctx: ModelContext) {
-        for attempt in route.attempts {
-            MediaFiles.deleteVideo(attempt.videoFileName)
-            ctx.delete(attempt)
-        }
-        MediaFiles.deletePhoto(route.photoFileName)
+        let snapshot = RouteSnapshot(route)
+        let gym = route.gym
+        for attempt in route.attempts { ctx.delete(attempt) }
         ctx.delete(route)
         try? ctx.save()
+        Toast.undo("Deleted \(snapshot.name)", undo: {
+            snapshot.restore(gym: gym, in: ctx)
+        }, onExpire: {
+            snapshot.deleteFiles()
+        })
     }
 
     /// Same as [delete], a moment later: lets a sheet or screen that still shows the route close first.
@@ -24,10 +28,19 @@ enum DataStore {
         }
     }
 
+    /// Deletes one attempt, with an Undo snackbar (the video is removed once it has gone).
     static func delete(_ attempt: Attempt, in ctx: ModelContext) {
-        MediaFiles.deleteVideo(attempt.videoFileName)
+        let snapshot = AttemptSnapshot(attempt)
+        let route = attempt.route
         ctx.delete(attempt)
         try? ctx.save()
+        Toast.undo("Attempt deleted", undo: {
+            guard let route, !route.isDeleted else { return }
+            snapshot.restore(on: route, in: ctx)
+            try? ctx.save()
+        }, onExpire: {
+            MediaFiles.deleteVideo(snapshot.videoFileName)
+        })
     }
 
     @discardableResult
@@ -60,5 +73,69 @@ enum DataStore {
         route.photoMarks = nil
         try? ctx.save()
         MediaFiles.deletePhoto(old)
+    }
+}
+
+/// Everything needed to bring back a deleted attempt.
+/// (Keep in step with Attempt's stored properties.)
+struct AttemptSnapshot {
+    let sent: Bool
+    let note: String
+    let durationMs: Int
+    let videoFileName: String?
+    let source: String
+    let createdAt: Date
+    let annotations: String?
+
+    @MainActor
+    init(_ a: Attempt) {
+        sent = a.sent; note = a.note; durationMs = a.durationMs; videoFileName = a.videoFileName
+        source = a.source; createdAt = a.createdAt; annotations = a.annotations
+    }
+
+    @MainActor
+    @discardableResult
+    func restore(on route: Route, in ctx: ModelContext) -> Attempt {
+        let a = Attempt(sent: sent, note: note, durationMs: durationMs, videoFileName: videoFileName,
+                        source: source, createdAt: createdAt, annotations: annotations)
+        ctx.insert(a)
+        a.route = route
+        return a
+    }
+}
+
+/// Everything needed to bring back a deleted route with its attempts.
+struct RouteSnapshot {
+    let name: String
+    let grade: String
+    let tags: String
+    let rating: Int
+    let notes: String
+    let createdAt: Date
+    let photoFileName: String?
+    let photoMarks: String?
+    let attempts: [AttemptSnapshot]
+
+    @MainActor
+    init(_ r: Route) {
+        name = r.name; grade = r.grade; tags = r.tags; rating = r.rating; notes = r.notes
+        createdAt = r.createdAt; photoFileName = r.photoFileName; photoMarks = r.photoMarks
+        attempts = r.attempts.map(AttemptSnapshot.init)
+    }
+
+    @MainActor
+    func restore(gym: Gym?, in ctx: ModelContext) {
+        let r = Route(name: name, gym: nil, grade: grade, tags: tags, rating: rating, notes: notes, createdAt: createdAt)
+        ctx.insert(r)
+        if let gym, !gym.isDeleted { r.gym = gym }
+        r.photoFileName = photoFileName
+        r.photoMarks = photoMarks
+        for a in attempts { a.restore(on: r, in: ctx) }
+        try? ctx.save()
+    }
+
+    func deleteFiles() {
+        for a in attempts { MediaFiles.deleteVideo(a.videoFileName) }
+        MediaFiles.deletePhoto(photoFileName)
     }
 }

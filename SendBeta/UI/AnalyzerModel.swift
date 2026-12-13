@@ -206,8 +206,7 @@ final class AnalyzerModel {
 
     func cycleSpeed() {
         speedIndex = (speedIndex + 1) % speeds.count
-        if isPlaying { player.rate = speed }
-        Toast.show("Speed: \(speedLabels[speedIndex])")
+        if isPlaying { player.rate = speed } // the speed button shows the new value
     }
 
     // MARK: Scrubbing
@@ -336,21 +335,28 @@ final class AnalyzerModel {
         markers.append(BetaMarker(id: id, type: type, point: point, timeMs: time, text: text))
         markers.sort { $0.timeMs < $1.timeMs }
         markersChanged = true
-        Toast.show("\(type.label) marked at \(Fmt.clock(time))")
+        UIImpactFeedbackGenerator(style: .light).impactOccurred() // the pin and the list show where
     }
 
     func removeMarkers(of type: BetaMarkerType) {
-        let before = markers.count
-        markers.removeAll { $0.type == type }
-        if markers.count != before {
-            markersChanged = true
-            Toast.show("\(type.label) marker removed")
-        }
+        removeMarkers(where: { $0.type == type }, message: "\(type.label) marker removed")
     }
 
     func remove(_ marker: BetaMarker) {
-        markers.removeAll { $0.id == marker.id }
+        removeMarkers(where: { $0.id == marker.id }, message: "\(marker.type.label) marker removed")
+    }
+
+    /// Removes markers with an Undo snackbar that puts them back exactly as they were.
+    private func removeMarkers(where match: (BetaMarker) -> Bool, message: String) {
+        let before = markers
+        let wasChanged = markersChanged
+        markers.removeAll(where: match)
+        guard markers.count != before.count else { return }
         markersChanged = true
+        Toast.undo(message) { [weak self] in
+            self?.markers = before
+            self?.markersChanged = wasChanged
+        }
     }
 
     /// Pauses and jumps the video to a marker's moment.
