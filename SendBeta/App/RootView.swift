@@ -21,6 +21,7 @@ enum AppRoute: Hashable {
     case photoEditor(Route)
     case map(gym: Gym?)
     case compare(Route)
+    case sessions
     case about
 
     @MainActor @ViewBuilder
@@ -42,6 +43,8 @@ enum AppRoute: Hashable {
             GymsMapView(focusGym: gym)
         case .compare(let route):
             CompareView(route: route)
+        case .sessions:
+            SessionsView()
         case .about:
             AboutView()
         }

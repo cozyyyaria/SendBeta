@@ -35,6 +35,8 @@ struct HomeView: View {
                 header
                 hero
                 stats
+                sessionsSection
+                GradePyramidCard(pyramid: GradePyramid(routes: routes.map { (grade: $0.grade, sent: $0.isSent, tried: !$0.attempts.isEmpty) }))
                 recentSection
             }
             .padding(.horizontal, 20)
@@ -122,6 +124,42 @@ struct HomeView: View {
                          badge: "in progress", badgeColor: .violet)
                 StatTile(value: topGrade, caption: "Top grade", badge: "Personal best", badgeColor: .coral)
                 StatTile(value: "\(attempts.count)", caption: "Attempts logged", badge: "all time", badgeColor: .sbBlue)
+            }
+        }
+    }
+
+    private var sessionsSection: some View {
+        let sessions = ClimbSession.group(attempts.compactMap(\.sessionItem))
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Eyebrow("Gym visits")
+                    Text("Sessions").font(.title3.weight(.bold)).foregroundStyle(Color.ink)
+                }
+                Spacer()
+                if !sessions.isEmpty {
+                    NavigationLink("See all \(sessions.count)", value: AppRoute.sessions)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.ink)
+                }
+            }
+            if let last = sessions.first {
+                NavigationLink(value: AppRoute.sessions) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Last session · \(Fmt.shortDate(last.day))").font(.caption.weight(.semibold)).foregroundStyle(Color.muted)
+                            Text(last.gymName).font(.headline).foregroundStyle(Color.ink).lineLimit(1)
+                            Text(last.summary).font(.subheadline).foregroundStyle(Color.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Color.muted)
+                    }
+                    .card()
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("Your gym visits show up here once you log attempts.")
+                    .font(.subheadline).foregroundStyle(Color.muted).card()
             }
         }
     }

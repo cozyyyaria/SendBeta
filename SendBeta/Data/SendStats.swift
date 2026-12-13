@@ -41,5 +41,5 @@ struct SendStats: Equatable {
 }
 
 extension Route {
-    var sendStats: SendStats { SendStats(log: attempts.map { ($0.createdAt, $0.sent) }) }
+    var sendStats: SendStats { SendStats(log: attempts.map { (date: $0.createdAt, sent: $0.sent) }) }
 }
