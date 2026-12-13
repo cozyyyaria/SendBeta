@@ -164,7 +164,13 @@ struct RouteRow: View {
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 6) {
                 GradeBadge(grade: route.grade, color: route.color)
-                Text(RouteStyle.stars(route.rating)).font(.caption2).foregroundStyle(Color.gold)
+                if let label = route.sendStats.shortLabel {
+                    Text(label)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(route.isSent ? Color.sbGreen : Color.muted)
+                } else {
+                    Text(RouteStyle.stars(route.rating)).font(.caption2).foregroundStyle(Color.gold)
+                }
             }
         }
         .padding(12)

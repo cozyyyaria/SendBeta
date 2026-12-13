@@ -177,13 +177,17 @@ struct RouteDetailView: View {
                         .foregroundStyle(Color.muted)
                 }
                 Spacer()
-                Text(route.isSent ? "Sent ✓" : "Projecting")
+                let stats = route.sendStats
+                Text(stats.isFlash ? "Flash ⚡" : route.isSent ? "Sent ✓" : "Projecting")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(route.isSent ? Color.white : Color.ink)
+                    .foregroundStyle(route.isSent && !stats.isFlash ? Color.white : Color.ink)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(route.isSent ? Color.sbGreen : Color.lime, in: Capsule())
+                    .background(stats.isFlash ? Color.gold : route.isSent ? Color.sbGreen : Color.lime, in: Capsule())
             }
+            Label(route.sendStats.headline, systemImage: route.isSent ? "flag.checkered" : "arrow.clockwise")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.ink)
             HStack {
                 Text(RouteStyle.stars(route.rating)).foregroundStyle(Color.gold).font(.subheadline.weight(.semibold))
                 Spacer()
@@ -297,7 +301,8 @@ struct RouteDetailView: View {
                 Button {
                     pushed = .analyzerSaved(attempt)
                 } label: {
-                    AttemptRow(number: number, attempt: attempt)
+                    AttemptRow(number: number, attempt: attempt,
+                               isFirstSend: route.sendStats.sentOnAttempt == number)
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -338,6 +343,7 @@ struct RouteDetailView: View {
 private struct AttemptRow: View {
     let number: Int
     let attempt: Attempt
+    var isFirstSend = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -355,7 +361,7 @@ private struct AttemptRow: View {
                 Text(meta).font(.caption).foregroundStyle(Color.muted)
             }
             Spacer()
-            Text(attempt.sent ? "Sent" : String((attempt.note.isEmpty ? "Fell" : attempt.note).prefix(18)))
+            Text(attempt.sent ? (isFirstSend && number == 1 ? "Flash ⚡" : isFirstSend ? "Sent!" : "Sent") : String((attempt.note.isEmpty ? "Fell" : attempt.note).prefix(18)))
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(attempt.sent ? Color.sbGreen : Color.coral)
                 .lineLimit(1)
