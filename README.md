@@ -17,10 +17,26 @@ Requires **iOS 17** or later. There are no third-party dependencies.
 - **Simulator:** there's no camera, so use **Import** with a video. Drag an `.mp4` onto the simulator to add it to Photos first. Set a Toronto location with **Features → Location → Custom Location** (e.g. 43.6453, -79.3806).
 - **Pose detection** (Apple Vision) is most reliable on a real iPhone. Some simulators can't run Vision's body-pose model; the analyzer then says "Pose analysis unavailable", and playback and markers still work.
 
+## Beyond the Android version
+
+- **Undo** instead of extra confirmations: deleting a route or attempt, unlinking a move, or removing a video marker shows a snackbar with Undo. Files are only removed once it has gone.
+- **Unsaved work is safe**: leaving the analyzer with an unsaved video or changed markers asks first. Saving a long video shows a progress bar, and About shows how much storage your videos and photos use.
+- **Grades**: V-scale or a gym colour circuit (each colour maps to an approximate V range for sorting and stats).
+- **Attempts to send**: "Sent on attempt 7 · 3 sessions", with a Flash badge for first-go sends.
+- **Movement insights**: time on the wall, high point, rests and when you came off, with tips that use your Start/Crux/Finish markers.
+- **Fall detection**: a sudden drop of the hips places a Fall marker automatically (not on sends), and a route shows your high point over attempts.
+- **Compare**: two attempts side by side, started together from their Start markers, or their hip paths drawn on top of each other.
+- **Moves ↔ video**: link the numbered moves on a route photo to moments in a video. "Watch in video" on a move jumps straight there.
+- **Sessions and grade pyramid**: attempts are grouped by gym and day, and Home shows a grade pyramid with a tip on where your base is thin.
+- **Tripod mode** (Capture → Tripod): prop the phone up and tap Auto. It starts recording when a climber steps into view and stops when they leave. Needs a real iPhone.
+
+The database schema is versioned (`SendBetaSchemaV1` + `SendBetaMigrationPlan` in `Data/Models.swift`). If the store ever fails to open, the app shows an error and does **not** delete your data.
+
 ## Tests
 
-Unit tests live in `SendBetaTests/` (pose blending and smoothing, gym opening hours, and the
-marker JSON shared with the Android app). Run them in Xcode with **⌘U**, or from Terminal:
+Unit tests live in `SendBetaTests/`: pose blending and smoothing, movement insights and fall
+detection, hip tracks, gym opening hours, grades, attempts-to-send, sessions and the grade
+pyramid, move links, and the marker JSON shared with the Android app. Run them in Xcode with **⌘U**, or from Terminal:
 
 ```bash
 xcodebuild test -project SendBeta.xcodeproj -scheme SendBeta -destination 'platform=iOS Simulator,name=iPhone 16'
@@ -58,7 +74,9 @@ ios/
 └── SendBeta/
     ├── App/                 # @main app, tabs, navigation routes, splash
     ├── Data/                # SwiftData models, seed data, files, DataStore
-    ├── Analysis/            # pose analysis, video markers, route-photo marks
+    ├── Analysis/            # pose analysis, insights, hip tracks, markers, move links
+    ├── Capture/             # tripod mode (auto-recording camera)
     ├── UI/                  # every screen + shared components
     └── Assets.xcassets      # app icon, accent colour
+SendBetaTests/               # XCTest unit tests (⌘U)
 ```
