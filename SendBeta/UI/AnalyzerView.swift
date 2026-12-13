@@ -19,6 +19,7 @@ struct AnalyzerView: View {
     @State private var showSave = false
     @State private var notePoint: NormPoint?
     @State private var noteDraft = ""
+    @State private var confirmLeave = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -42,10 +43,30 @@ struct AnalyzerView: View {
         .background(Color.paper)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        // Custom back button (this also turns off swipe-back) so unsaved work is never lost silently
+        .navigationBarBackButtonHidden(true)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { leave() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").fontWeight(.semibold)
+                        Text("Back")
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Done") { done() }.fontWeight(.bold)
             }
+        }
+        .confirmationDialog(model.savedAttempt == nil ? "Save this attempt?" : "Save your markers?",
+                            isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Save") { done() }
+            Button("Discard changes", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text(model.savedAttempt == nil
+                 ? "This video and its markers aren't saved yet."
+                 : "You changed the markers on this attempt.")
         }
         .task { model.start(savedAttempt: savedAttempt, videoURL: videoURL, source: source) }
         .onDisappear { model.pause(analyze: false) }
@@ -76,6 +97,16 @@ struct AnalyzerView: View {
                 if let point = notePoint, !text.isEmpty { model.addMarker(.note, at: point, text: text) }
             }
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// Back: ask first if there's an unsaved video or changed markers.
+    private func leave() {
+        if model.hasUnsavedWork {
+            model.pause(analyze: false)
+            confirmLeave = true
+        } else {
+            dismiss()
         }
     }
 

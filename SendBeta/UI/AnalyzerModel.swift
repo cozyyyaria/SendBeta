@@ -53,6 +53,11 @@ final class AnalyzerModel {
 
     var speed: Float { speeds[speedIndex] }
 
+    /// A new video that isn't saved yet, or markers changed on a saved attempt.
+    var hasUnsavedWork: Bool {
+        (savedAttempt == nil && hasVideo) || markersChanged
+    }
+
     init() {
         // Position for the slider and time label (the overlay reads the player's clock every frame)
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] time in
