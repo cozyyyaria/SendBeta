@@ -73,9 +73,8 @@ struct ClipInsights: Equatable, Sendable {
             var k = i + 1
             while k < hips.count, hips[k].t - hips[i].t <= fallWindowMs {
                 if hips[k].p.y - hips[i].p.y >= fallDrop {
-                    // Start of the drop: walk back to the last local high point before it
-                    var s = i
-                    while s > 0, hips[s - 1].p.y <= hips[s].p.y, hips[i].t - hips[s - 1].t <= fallWindowMs { s -= 1 }
+                    // The fall starts at the highest point (smallest y) before the drop
+                    let s = (i...k).min { hips[$0].p.y < hips[$1].p.y } ?? i
                     return hips[s]
                 }
                 k += 1
