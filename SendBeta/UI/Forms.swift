@@ -14,6 +14,7 @@ struct RouteFormView: View {
     @State private var name = ""
     @State private var gymID: PersistentIdentifier?   // nil = "Other gym"
     @State private var grade = "V3"
+    @State private var gradeScale: Grades.Scale = .vScale
     @State private var tags: Set<String> = []
     @State private var rating = 3
     @State private var notes = ""
@@ -45,8 +46,32 @@ struct RouteFormView: View {
                         }
                         Text("Other gym").tag(PersistentIdentifier?.none)
                     }
+                    Picker("Grading", selection: $gradeScale) {
+                        ForEach(Grades.Scale.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: gradeScale) { _, scale in
+                        // Keep roughly the same difficulty when switching scales
+                        let v = Grades.approxV(grade)
+                        switch scale {
+                        case .vScale:
+                            grade = "V\(Grades.bucket(grade))"
+                        case .circuit where Grades.circuit(grade) == nil:
+                            grade = Grades.circuits.min { abs($0.approxV - v) < abs($1.approxV - v) }?.name ?? "Yellow"
+                        default: break
+                        }
+                    }
                     Picker("Grade", selection: $grade) {
-                        ForEach(RouteStyle.grades, id: \.self) { Text($0).tag($0) }
+                        if gradeScale == .vScale {
+                            ForEach(Grades.vGrades, id: \.self) { Text($0).tag($0) }
+                        } else {
+                            ForEach(Grades.circuits) { c in
+                                Label { Text("\(c.name)  \(c.rangeLabel)") } icon: {
+                                    Image(systemName: "circle.fill").foregroundStyle(c.color)
+                                }
+                                .tag(c.name)
+                            }
+                        }
                     }
                 }
                 Section("Style") {
@@ -105,6 +130,7 @@ struct RouteFormView: View {
             name = existing.name
             gymID = existing.gym?.persistentModelID
             grade = existing.grade
+            gradeScale = Grades.scale(of: existing.grade)
             tags = Set(existing.tagList)
             rating = min(max(existing.rating, 1), 5)
             notes = existing.notes

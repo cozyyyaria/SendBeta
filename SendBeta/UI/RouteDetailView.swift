@@ -149,9 +149,16 @@ struct RouteDetailView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(12)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(route.grade)
-                        .font(.system(size: 44, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Color.ink)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(route.grade)
+                            .font(.system(size: 44, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Color.ink)
+                        if let circuit = Grades.circuit(route.grade) {
+                            Text("circuit \(circuit.rangeLabel)")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.ink.opacity(0.7))
+                        }
+                    }
                     Text(route.tagList.isEmpty ? "Add style tags with the edit button." : route.tagList.joined(separator: ", "))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.ink.opacity(0.75))

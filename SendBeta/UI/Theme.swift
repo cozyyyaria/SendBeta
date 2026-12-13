@@ -27,7 +27,7 @@ extension Color {
 /// Shared helpers for showing routes (colours, stars, grades).
 enum RouteStyle {
     static let styleTags = ["Overhang", "Crimps", "Slab", "Dynamic", "Balance", "Slopers", "Arête"]
-    static let grades = (0...10).map { "V\($0)" }
+    static let grades = Grades.vGrades
 
     /// Light badge colour for a route colour bucket.
     static func fill(_ color: String) -> Color {
@@ -135,7 +135,15 @@ struct GradeBadge: View {
     var large = false
 
     var body: some View {
-        Text(grade)
+        HStack(spacing: large ? 6 : 4) {
+            if let circuit = Grades.circuit(grade) {
+                // Circuit grades show the hold colour itself, with an outline so white/yellow read
+                Circle().fill(circuit.color)
+                    .overlay(Circle().stroke(Color.ink.opacity(0.35), lineWidth: 1))
+                    .frame(width: large ? 14 : 9, height: large ? 14 : 9)
+            }
+            Text(grade)
+        }
             .font(.system(size: large ? 22 : 13, weight: .heavy, design: .rounded))
             .foregroundStyle(Color.ink)
             .padding(.horizontal, large ? 14 : 9)

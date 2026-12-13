@@ -120,9 +120,8 @@ final class Route {
     /// Newest first.
     var sortedAttempts: [Attempt] { attempts.sorted { $0.createdAt > $1.createdAt } }
 
-    static func gradeNumber(_ grade: String) -> Int {
-        Int(grade.replacingOccurrences(of: "V", with: "")) ?? 0
-    }
+    /// Approximate V number (circuit colours map to their middle V grade, see Grades).
+    static func gradeNumber(_ grade: String) -> Int { Grades.bucket(grade) }
 
     /// Colour bucket for a grade so the list is easy to scan.
     static func colorForGrade(_ grade: String) -> String {

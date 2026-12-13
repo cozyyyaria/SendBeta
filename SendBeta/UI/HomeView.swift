@@ -24,7 +24,7 @@ struct HomeView: View {
     private var activeProjects: Int { routes.filter { !$0.isSent }.count }
 
     private var topGrade: String {
-        sentAttempts.compactMap { $0.route?.grade }.max { Route.gradeNumber($0) < Route.gradeNumber($1) } ?? "—"
+        sentAttempts.compactMap { $0.route?.grade }.max { Grades.approxV($0) < Grades.approxV($1) } ?? "—"
     }
 
     private var recent: [Attempt] { Array(attempts.filter { $0.route != nil }.prefix(3)) }
