@@ -39,6 +39,10 @@ final class AnalyzerModel {
     var clip: ClipAnalysis?
     /// Plain-language facts about the attempt, once the whole clip has been analysed.
     var insights: ClipInsights?
+    /// Set by the view: lets a saved attempt keep its analysis results without a Save tap.
+    @ObservationIgnored var context: ModelContext?
+    /// The Fall marker the analysis placed (removed again if the attempt is saved as a send).
+    private var autoFallMarkerID: Int?
     var exactPose: PoseLandmarks?   // precise pose of the exact paused frame
     var analysisDone = false
     var badge = "Pose tracking preview"
@@ -121,6 +125,7 @@ final class AnalyzerModel {
         frameTask?.cancel()
         clip = nil
         insights = nil
+        autoFallMarkerID = nil
         exactPose = nil
         analysisDone = false
         positionMs = 0
@@ -292,6 +297,7 @@ final class AnalyzerModel {
                 clip = result
                 insights = result.insights
                 analysisDone = true
+                applyAnalysisResults()
                 badge = result.frames.isEmpty ? "No climber detected"
                     : "Pose tracked · \(result.frames.count)/\(result.sampledFrames) frames"
                 summary = result.summary(durationMs: durationMs)
@@ -392,19 +398,65 @@ final class AnalyzerModel {
                 Toast.show("Couldn't save the video (is the phone full?). Saved the attempt without it.")
             }
         }
+        // A send isn't a fall: drop the automatic Fall marker (stepping off the top looks like one)
+        if sent, let id = autoFallMarkerID { markers.removeAll { $0.id == id } }
         let attempt = DataStore.logAttempt(
             on: route, sent: sent, note: note, durationMs: durationMs, videoFileName: fileName,
             source: videoURL != nil ? source : "Logged", annotations: BetaMarker.toJSON(markers), in: ctx
         )
+        if let insights {
+            attempt.highPoint = insights.highPoint
+            attempt.fallTimeMs = sent ? nil : markers.first(where: { $0.type == .fall })?.timeMs
+            try? ctx.save()
+        }
         savedAttempt = attempt
         markersChanged = false
         Toast.show("Attempt saved to \(route.name)")
+    }
+
+    /// After the whole clip is analysed: place a Fall marker where the climber came off, and
+    /// keep the high point / fall time on a saved attempt (only the first time it's analysed,
+    /// so a Fall marker the climber removed doesn't come back).
+    private func applyAnalysisResults() {
+        guard let insights else { return }
+        if let attempt = savedAttempt {
+            guard attempt.highPoint == nil else { return }
+            attempt.highPoint = insights.highPoint
+            attempt.fallTimeMs = attempt.sent ? nil : insights.fallTimeMs
+            if !attempt.sent, addAutoFallMarker(insights) {
+                attempt.annotations = BetaMarker.toJSON(markers)
+            }
+            try? context?.save()
+        } else {
+            _ = addAutoFallMarker(insights)
+        }
+    }
+
+    /// Adds a Fall marker at the detected drop, unless there's already one or the climber topped out first.
+    private func addAutoFallMarker(_ insights: ClipInsights) -> Bool {
+        guard let time = insights.fallTimeMs, let point = insights.fallPoint,
+              !markers.contains(where: { $0.type == .fall }) else { return false }
+        if let top = markers.first(where: { $0.type == .top }), top.timeMs <= time { return false }
+        let id = (markers.map(\.id).max() ?? 0) + 1
+        markers.append(BetaMarker(id: id, type: .fall, point: point, timeMs: time, text: nil))
+        markers.sort { $0.timeMs < $1.timeMs }
+        autoFallMarkerID = id
+        Toast.undo("Fall spotted at \(Fmt.clock(time)). Marker added.") { [weak self] in
+            self?.markers.removeAll { $0.id == id }
+            if let attempt = self?.savedAttempt {
+                attempt.annotations = BetaMarker.toJSON(self?.markers ?? [])
+                attempt.fallTimeMs = nil
+                try? self?.context?.save()
+            }
+        }
+        return true
     }
 
     /// Update the markers of an attempt that's already saved.
     func saveMarkers(in ctx: ModelContext) {
         guard let savedAttempt else { return }
         savedAttempt.annotations = BetaMarker.toJSON(markers)
+        if !savedAttempt.sent { savedAttempt.fallTimeMs = markers.first(where: { $0.type == .fall })?.timeMs }
         try? ctx.save()
         markersChanged = false
         Toast.show("Annotations saved")

@@ -11,6 +11,8 @@ struct NormPoint: Hashable, Codable, Sendable {
 enum BetaMarkerType: String, CaseIterable, Codable, Sendable {
     case start = "START", crux = "CRUX", top = "TOP"
     case foot = "FOOT", rest = "REST", heel = "HEEL", dyno = "DYNO", note = "NOTE"
+    /// Where the climber came off. Placed automatically when the analysis spots a sudden drop.
+    case fall = "FALL"
 
     var label: String {
         switch self {
@@ -22,6 +24,7 @@ enum BetaMarkerType: String, CaseIterable, Codable, Sendable {
         case .heel: "Heel hook"
         case .dyno: "Dyno"
         case .note: "Note"
+        case .fall: "Fall"
         }
     }
 
@@ -35,10 +38,11 @@ enum BetaMarkerType: String, CaseIterable, Codable, Sendable {
         case .heel: Color(hex: 0xC2185B)
         case .dyno: Color(hex: 0x7CB342)
         case .note: Color(hex: 0x18201D)
+        case .fall: Color(hex: 0xD93B2B)
         }
     }
 
-    var single: Bool { self == .start || self == .crux || self == .top }
+    var single: Bool { self == .start || self == .crux || self == .top || self == .fall }
 }
 
 /// One marker on the video: where (fractions of the frame), when (timeMs) and an optional note.

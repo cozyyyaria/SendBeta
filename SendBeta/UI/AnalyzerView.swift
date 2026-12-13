@@ -83,7 +83,7 @@ struct AnalyzerView: View {
                  ? "This video and its markers aren't saved yet."
                  : "You changed the markers on this attempt.")
         }
-        .task { model.start(savedAttempt: savedAttempt, videoURL: videoURL, source: source) }
+        .task { model.context = ctx; model.start(savedAttempt: savedAttempt, videoURL: videoURL, source: source) }
         .onDisappear { model.pause(analyze: false) }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
@@ -301,7 +301,7 @@ struct AnalyzerView: View {
 
             Eyebrow("More markers").padding(.top, 4)
             FlowLayout {
-                ForEach(BetaMarkerType.allCases.filter { !$0.single }, id: \.self) { type in
+                ForEach(BetaMarkerType.allCases.filter { !$0.single || $0 == .fall }, id: \.self) { type in
                     Button { model.startPlacing(type) } label: {
                         ChipLabel(text: "+ \(type.label)", selected: model.placingType == type, dot: type.color)
                     }

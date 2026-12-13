@@ -113,7 +113,7 @@ struct ClipInsights: Equatable, Sendable {
         if let start, let top, top > start {
             out.append("Start to finish took \(Fmt.seconds(top - start)).")
         }
-        if let fallTimeMs {
+        if let fallTimeMs, sent != true {
             if let crux, abs(crux - fallTimeMs) <= 1500 {
                 out.append("You came off at the crux (\(Fmt.clock(fallTimeMs))).")
             } else if let crux, fallTimeMs < crux {

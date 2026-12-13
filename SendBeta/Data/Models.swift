@@ -147,6 +147,10 @@ final class Attempt {
     var createdAt: Date
     /// Markers placed on the video (type, position, time, note), stored as JSON text.
     var annotations: String?
+    /// From the pose analysis: highest hand position as a share of the frame height (0…1),
+    /// and when the climber came off (nil = no fall found). nil highPoint = not analysed yet.
+    var highPoint: Double?
+    var fallTimeMs: Int?
 
     init(sent: Bool, note: String, durationMs: Int, videoFileName: String?, source: String,
          createdAt: Date = .now, annotations: String? = nil) {

@@ -49,6 +49,9 @@ struct RouteDetailView: View {
                 notesCard
                 photoCard
                 actions
+                if route.attempts.contains(where: { $0.highPoint != nil }) {
+                    HighPointChart(attempts: attempts.reversed())
+                }
                 historyCard
             }
             .padding(.horizontal, 16)
