@@ -118,13 +118,23 @@ struct HomeView: View {
                     .imageScale(.small)
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                StatTile(value: String(format: "%02d", sentAttempts.count), caption: "Total sends",
-                         badge: "+\(sendsThisWeek)", badgeColor: .lime)
-                StatTile(value: String(format: "%02d", activeProjects), caption: "Active projects",
-                         badge: "in progress", badgeColor: .violet)
-                StatTile(value: topGrade, caption: "Top grade", badge: "Personal best", badgeColor: .coral)
-                StatTile(value: "\(attempts.count)", caption: "Attempts logged", badge: "all time", badgeColor: .sbBlue)
+                // Each tile opens the climbs behind its number
+                NavigationLink(value: AppRoute.stats(.sends)) {
+                    StatTile(value: String(format: "%02d", sentAttempts.count), caption: "Total sends",
+                             badge: "+\(sendsThisWeek)", badgeColor: .lime)
+                }
+                NavigationLink(value: AppRoute.stats(.projects)) {
+                    StatTile(value: String(format: "%02d", activeProjects), caption: "Active projects",
+                             badge: "in progress", badgeColor: .violet)
+                }
+                NavigationLink(value: AppRoute.stats(.topGrade)) {
+                    StatTile(value: topGrade, caption: "Top grade", badge: "Personal best", badgeColor: .coral)
+                }
+                NavigationLink(value: AppRoute.stats(.attempts)) {
+                    StatTile(value: "\(attempts.count)", caption: "Attempts logged", badge: "all time", badgeColor: .sbBlue)
+                }
             }
+            .buttonStyle(.plain)
         }
     }
 
@@ -205,9 +215,17 @@ private struct StatTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(value)
-                .font(.system(size: 30, weight: .heavy, design: .rounded))
-                .foregroundStyle(Color.ink)
+            HStack(alignment: .firstTextBaseline) {
+                Text(value)
+                    .font(.system(size: 30, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.muted)
+            }
             Text(caption).font(.subheadline).foregroundStyle(Color.muted)
             Text(badge)
                 .font(.caption.weight(.bold))
@@ -216,7 +234,11 @@ private struct StatTile: View {
                 .padding(.vertical, 3)
                 .background(badgeColor.opacity(0.6), in: Capsule())
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows the climbs behind this number")
     }
 }
 
