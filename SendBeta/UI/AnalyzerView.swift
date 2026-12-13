@@ -95,12 +95,14 @@ struct AnalyzerView: View {
         .onDisappear { model.pause(analyze: false) }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
+            model.importProgress = 0
             Task {
-                if let movie = try? await item.loadTransferable(type: PickedMovie.self) {
-                    model.importVideo(movie.url)
+                if let url = await PickedMovie.load(item, progress: { model.importProgress = $0 }) {
+                    model.importVideo(url)
                 } else {
                     Toast.show("Couldn't import that video")
                 }
+                model.importProgress = nil
                 pickerItem = nil
             }
         }
@@ -197,6 +199,26 @@ struct AnalyzerView: View {
             .padding(12)
             .allowsHitTesting(false)
         }
+        .overlay(alignment: .bottom) {
+            // Import, then analysis: a real progress bar instead of a spinner
+            if let value = model.importProgress ?? model.analysisProgress {
+                VStack(alignment: .leading, spacing: 6) {
+                    LabeledProgressBar(title: model.importProgress != nil ? "Importing video" : "Analyzing your climb",
+                                       value: value, dark: true)
+                    if model.importProgress == nil {
+                        Text("You can already play the video and place markers.")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                }
+                .padding(14)
+                .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(12)
+                .allowsHitTesting(false)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: model.analysisProgress == nil)
     }
 
     private func overlay(rect: CGRect) -> some View {

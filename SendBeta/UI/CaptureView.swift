@@ -10,6 +10,7 @@ struct CaptureView: View {
     @State private var showCamera = false
     @State private var recordedURL: URL?
     @State private var importing = false
+    @State private var importProgress = 0.0
     @State private var pushed: AppRoute?
     @State private var showTripod = false
     @State private var tripodURL: URL?
@@ -31,9 +32,10 @@ struct CaptureView: View {
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             importing = true
+            importProgress = 0
             Task {
-                if let movie = try? await item.loadTransferable(type: PickedMovie.self) {
-                    pushed = .analyzerNew(movie.url, source: "Imported video", route: route)
+                if let url = await PickedMovie.load(item, progress: { importProgress = $0 }) {
+                    pushed = .analyzerNew(url, source: "Imported video", route: route)
                 } else {
                     Toast.show("Couldn't import that video")
                 }
@@ -84,8 +86,14 @@ struct CaptureView: View {
                 .padding(18)
             VStack(spacing: 14) {
                 if importing {
-                    ProgressView().tint(.lime)
-                    Text("Importing…").foregroundStyle(.white.opacity(0.8))
+                    Image(systemName: "film")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(Color.lime)
+                    LabeledProgressBar(title: "Importing video", value: importProgress, dark: true)
+                        .frame(maxWidth: 260)
+                    Text("Then the analyzer opens and tracks your movement.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
                 } else {
                     PhotosPicker(selection: $pickerItem, matching: .videos) {
                         Image(systemName: "square.and.arrow.down")

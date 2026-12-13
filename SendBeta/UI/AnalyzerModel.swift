@@ -54,6 +54,10 @@ final class AnalyzerModel {
     var exactPose: PoseLandmarks?   // precise pose of the exact paused frame
     var analysisDone = false
     var badge = "Pose tracking preview"
+    /// 0…1 while the whole clip is being analysed (nil otherwise).
+    var analysisProgress: Double?
+    /// 0…1 while a video is being imported from Photos inside the analyzer (nil otherwise).
+    var importProgress: Double?
     var summary = "Import a video to run pose analysis."
 
     @ObservationIgnored private var analyzer: PoseAnalyzer?
@@ -138,6 +142,7 @@ final class AnalyzerModel {
         autoFallMarkerID = nil
         exactPose = nil
         analysisDone = false
+        analysisProgress = nil
         positionMs = 0
         durationMs = 0
         presentationSize = .zero
@@ -305,15 +310,17 @@ final class AnalyzerModel {
     private func runAnalysis(url: URL, durationMs: Int) {
         let analyzer = PoseAnalyzer(url: url)
         self.analyzer = analyzer
-        badge = "Analyzing pose… 0%"
+        badge = "Analyzing pose…"
+        analysisProgress = 0
         summary = "Detecting the climber's body in each frame…"
         analysisTask = Task {
             do {
                 let result = try await analyzer.analyzeClip(
                     durationMs: durationMs,
-                    onProgress: { [weak self] pct in self?.badge = "Analyzing pose… \(pct)%" },
+                    onProgress: { [weak self] pct in self?.analysisProgress = Double(pct) / 100 },
                     onPartial: { [weak self] partial in self?.clip = partial } // skeleton shows up right away
                 )
+                analysisProgress = nil
                 clip = result
                 insights = result.insights
                 analysisDone = true
@@ -325,6 +332,7 @@ final class AnalyzerModel {
             } catch is CancellationError {
                 // a new video was loaded
             } catch {
+                analysisProgress = nil
                 badge = "Pose analysis unavailable"
                 summary = "Couldn't analyse this video (\(error.localizedDescription)). Playback and hold marking still work."
             }

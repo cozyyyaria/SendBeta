@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import AVFoundation
 import UIKit
 import UniformTypeIdentifiers
@@ -19,6 +20,64 @@ struct PickedMovie: Transferable {
                 .appendingPathComponent("import_\(UUID().uuidString).\(ext)")
             try FileManager.default.copyItem(at: received.file, to: copy)
             return PickedMovie(url: copy)
+        }
+    }
+}
+
+extension PickedMovie {
+    /// Imports a video from Photos and reports progress (0…1) along the way: long clips and
+    /// videos still in iCloud can take a while. Returns nil if it couldn't be read.
+    @MainActor
+    static func load(_ item: PhotosPickerItem, progress: @escaping @MainActor (Double) -> Void) async -> URL? {
+        let done = ImportFlag()
+        return await withCheckedContinuation { continuation in
+            let transfer = item.loadTransferable(type: PickedMovie.self) { result in
+                let url: URL?
+                switch result {
+                case .success(let movie): url = movie?.url
+                case .failure: url = nil
+                }
+                Task { @MainActor in
+                    done.finished = true
+                    progress(1)
+                    continuation.resume(returning: url)
+                }
+            }
+            // Progress has no async stream: read it a few times a second until done
+            Task { @MainActor in
+                while !done.finished {
+                    progress(min(max(transfer.fractionCompleted, 0), 0.99))
+                    try? await Task.sleep(for: .milliseconds(120))
+                }
+            }
+        }
+    }
+}
+
+/// Set once an import has finished (a class, so the completion handler can flip it).
+@MainActor
+private final class ImportFlag {
+    var finished = false
+}
+
+/// Bar with a title and percentage, used while importing and analysing videos.
+struct LabeledProgressBar: View {
+    let title: String
+    let value: Double
+    var dark = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(Int(value * 100))%").font(.subheadline.weight(.bold).monospacedDigit())
+            }
+            .foregroundStyle(dark ? Color.white : Color.ink)
+            ProgressView(value: value)
+                .tint(.lime)
+                .scaleEffect(x: 1, y: 1.6, anchor: .center)
+                .animation(.easeOut(duration: 0.2), value: value)
         }
     }
 }
