@@ -1,0 +1,82 @@
+import SwiftUI
+
+struct AboutView: View {
+    private let repoURL = URL(string: "https://github.com/cozyyyaria/SendBeta")!
+    @State private var storageUsed: String = "…"
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Eyebrow("About the app")
+                    Text("Built for better beta")
+                        .font(.system(size: 28, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Color.ink)
+                    Text("A focused toolkit for climbers who want to move with intention.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.muted)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Eyebrow("SendBeta", color: .lime)
+                    Text("Climb smarter.\nSend stronger.")
+                        .font(.system(size: 26, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text("SendBeta turns every attempt into something you can learn from—without getting between you and the wall.")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.75))
+                    Text("Version 1.0.0 · Fall 2026")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.lime)
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.ink, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Eyebrow("Project details")
+                    detailRow("Course", "COMP3074 · Mobile App Dev I")
+                    Divider()
+                    detailRow("Team", "Solo Developer")
+                    Divider()
+                    detailRow("Role", "Full-Stack Mobile")
+                    Divider()
+                    detailRow("Developer", "Ariana Cruz · 101346000")
+                    Divider()
+                    detailRow("College", "George Brown College")
+                }
+                .card()
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Eyebrow("Storage")
+                    detailRow("Videos & photos on this iPhone", storageUsed)
+                    Text("Deleting an attempt or route also deletes its video and photo.")
+                        .font(.caption)
+                        .foregroundStyle(Color.muted)
+                }
+                .card()
+
+                Link(destination: repoURL) {
+                    Label("View GitHub repository", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                .buttonStyle(DarkButtonStyle())
+            }
+            .padding(20)
+        }
+        .background(Color.paper)
+        .task {
+            let bytes = await Task.detached { MediaFiles.storageUsedBytes() }.value
+            storageUsed = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        }
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func detailRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).font(.subheadline).foregroundStyle(Color.muted)
+            Spacer()
+            Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).multilineTextAlignment(.trailing)
+        }
+    }
+}
