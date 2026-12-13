@@ -39,6 +39,8 @@ final class AnalyzerModel {
     var clip: ClipAnalysis?
     /// Plain-language facts about the attempt, once the whole clip has been analysed.
     var insights: ClipInsights?
+    /// Moves and efficiency read from the skeleton (flags, straight arms, quiet feet…).
+    var technique: TechniqueReport?
     /// Set by the view: lets a saved attempt keep its analysis results without a Save tap.
     @ObservationIgnored var context: ModelContext?
     /// Route whose photo moves can be linked to this video (the saved attempt's, or the preselected one).
@@ -139,6 +141,7 @@ final class AnalyzerModel {
         frameTask?.cancel()
         clip = nil
         insights = nil
+        technique = nil
         autoFallMarkerID = nil
         exactPose = nil
         analysisDone = false
@@ -323,6 +326,8 @@ final class AnalyzerModel {
                 analysisProgress = nil
                 clip = result
                 insights = result.insights
+                let aspect = presentationSize.height > 0 ? presentationSize.width / presentationSize.height : 9.0 / 16
+                technique = TechniqueReport(frames: result.smoothed, aspect: aspect)
                 analysisDone = true
                 applyAnalysisResults()
                 badge = result.frames.isEmpty ? "No climber detected"

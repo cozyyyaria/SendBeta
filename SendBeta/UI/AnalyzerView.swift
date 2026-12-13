@@ -22,6 +22,7 @@ struct AnalyzerView: View {
     @State private var notePoint: NormPoint?
     @State private var noteDraft = ""
     @State private var confirmLeave = false
+    @AppStorage("showStance") private var showStance = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -34,6 +35,7 @@ struct AnalyzerView: View {
                     toolsCard
                     if !model.routeMoves.isEmpty { movesCard }
                     insightCard
+                    TechniqueCard(model: model, showStance: $showStance)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
@@ -232,7 +234,8 @@ struct AnalyzerView: View {
                 trajectory: model.clip?.hipPath ?? [],
                 markers: model.markers,
                 timeMs: Int(ms),
-                placing: model.placingType
+                placing: model.placingType,
+                showStance: showStance
             )
         }
         .contentShape(Rectangle())
@@ -498,6 +501,8 @@ struct AnalyzerOverlay: View {
     let markers: [BetaMarker]
     let timeMs: Int
     let placing: BetaMarkerType?
+    /// Draw the base of support: feet-to-hips triangle and a plumb line from the hips.
+    var showStance = false
 
     private static let bones: [(PoseJoint, PoseJoint)] = [
         (.nose, .neck),
@@ -526,7 +531,32 @@ struct AnalyzerOverlay: View {
                 ctx.stroke(path, with: .color(.gold), style: StrokeStyle(lineWidth: 3, lineJoin: .round, dash: [6, 5]))
             }
 
-            // 2. Skeleton for the current frame
+            // 2. Base of support (the "triangle"), under the skeleton
+            if showStance, let pose, let stance = TechniqueReport.stance(of: pose),
+               let la = pose[.leftAnkle], let ra = pose[.rightAnkle], let lh = pose[.leftHip], let rh = pose[.rightHip] {
+                let hip = pt(NormPoint(x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2))
+                let color: Color = switch stance {
+                case .triangle: .lime
+                case .narrow: .gold
+                case .offside: .coral
+                }
+                var tri = Path()
+                tri.move(to: pt(la)); tri.addLine(to: hip); tri.addLine(to: pt(ra)); tri.closeSubpath()
+                ctx.fill(tri, with: .color(color.opacity(0.28)))
+                ctx.stroke(tri, with: .color(color), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+                var plumb = Path()
+                plumb.move(to: hip)
+                plumb.addLine(to: CGPoint(x: hip.x, y: max(pt(la).y, pt(ra).y) + 12))
+                ctx.stroke(plumb, with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                let word = switch stance {
+                case .triangle: "TRIANGLE"
+                case .narrow: "FEET WIDER"
+                case .offside: "HIPS OVER FEET"
+                }
+                Self.drawPin(ctx, at: CGPoint(x: hip.x, y: max(pt(la).y, pt(ra).y) + 34), label: word, color: color)
+            }
+
+            // 3. Skeleton for the current frame
             if let pose {
                 var bones = Path()
                 for (a, b) in Self.bones {
@@ -541,7 +571,7 @@ struct AnalyzerOverlay: View {
                 }
             }
 
-            // 3. Markers: only around the moment they belong to (fade in / fade out)
+            // 4. Markers: only around the moment they belong to (fade in / fade out)
             for marker in markers {
                 let alpha = marker.alpha(at: timeMs)
                 if alpha > 0.01 {
@@ -549,7 +579,7 @@ struct AnalyzerOverlay: View {
                 }
             }
 
-            // 4. Placement hint
+            // 5. Placement hint
             if let placing {
                 ctx.fill(Path(r), with: .color(.black.opacity(0.35)))
                 let what = placing == .note ? "where the note goes" : "the \(placing.label.lowercased()) spot"

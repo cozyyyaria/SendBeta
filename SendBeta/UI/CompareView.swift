@@ -40,6 +40,7 @@ struct CompareView: View {
                     case .paths: paths(a, b)
                     }
                     controls
+                    benchmark(a, b)
                     Text(syncNote(a, b)).font(.caption).foregroundStyle(Color.muted)
                 } else {
                     Text("Pick two filmed attempts.").foregroundStyle(Color.muted)
@@ -59,9 +60,59 @@ struct CompareView: View {
     // MARK: Pickers
 
     private var pickers: some View {
-        HStack(spacing: 10) {
-            sidePicker("A", selection: $aID, tint: CompareModel.colorA)
-            sidePicker("B", selection: $bID, tint: CompareModel.colorB)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                sidePicker("A", selection: $aID, tint: CompareModel.colorA)
+                sidePicker("B", selection: $bID, tint: CompareModel.colorB)
+            }
+            if filmed.count >= 2 {
+                Button {
+                    aID = PersistentIdentifierBox(filmed[0].attempt.persistentModelID)
+                    bID = PersistentIdentifierBox(filmed[filmed.count - 1].attempt.persistentModelID)
+                } label: {
+                    Label("Benchmark: first vs latest", systemImage: "calendar")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.ink)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: Benchmark numbers (from the saved hip paths)
+
+    @ViewBuilder
+    private func benchmark(_ a: CompareModel.Side, _ b: CompareModel.Side) -> some View {
+        let sa = a.track.map { $0.shifted(by: a.offsetMs) }.flatMap(PathStats.init(track:))
+        let sb = b.track.map { $0.shifted(by: b.offsetMs) }.flatMap(PathStats.init(track:))
+        if let sa, let sb {
+            VStack(alignment: .leading, spacing: 8) {
+                Eyebrow("Benchmark")
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                    GridRow {
+                        Text("")
+                        Text("#\(a.number)").font(.caption.weight(.heavy)).foregroundStyle(Color.ink)
+                        Text("#\(b.number)").font(.caption.weight(.heavy)).foregroundStyle(Color.ink)
+                    }
+                    benchRow("Time", Fmt.seconds(sa.durationMs), Fmt.seconds(sb.durationMs), better: sb.durationMs < sa.durationMs)
+                    benchRow("Direct line", "\(Int(sa.directness * 100))%", "\(Int(sb.directness * 100))%", better: sb.directness > sa.directness)
+                    benchRow("Pauses", "\(sa.pauses)", "\(sb.pauses)", better: sb.pauses < sa.pauses)
+                    benchRow("Wobble", "\(Int(sa.wobble))°", "\(Int(sb.wobble))°", better: sb.wobble < sa.wobble)
+                }
+                Text("From each Start marker. A more direct line, fewer pauses and less wobble mean a smoother, more confident climb. Green = #\(b.number) improved.")
+                    .font(.caption2)
+                    .foregroundStyle(Color.muted)
+            }
+            .card()
+        }
+    }
+
+    private func benchRow(_ title: String, _ a: String, _ b: String, better: Bool) -> some View {
+        GridRow {
+            Text(title).font(.subheadline).foregroundStyle(Color.muted)
+            Text(a).font(.subheadline.monospacedDigit()).foregroundStyle(Color.ink)
+            Text(b).font(.subheadline.weight(better ? .bold : .regular).monospacedDigit())
+                .foregroundStyle(better ? Color.sbGreen : Color.ink)
         }
     }
 
