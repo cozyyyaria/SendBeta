@@ -1,0 +1,387 @@
+import SwiftUI
+import SwiftData
+import AVFoundation
+
+/// State and logic of the Beta Analyzer: playback (play/pause, scrubbing, 0.5×/1×/2×, looping),
+/// pose analysis of the clip, hold markers, and saving the attempt.
+@MainActor
+@Observable
+final class AnalyzerModel {
+    let player = AVPlayer()
+
+    // Video
+    var hasVideo = false
+    private(set) var videoURL: URL?
+    var source = "Logged"
+    var durationMs = 0
+    var positionMs: Double = 0
+    var isPlaying = false
+    var isScrubbing = false
+    var speedIndex = 1 // starts at 1×
+    let speeds: [Float] = [0.5, 1, 2]
+    let speedLabels = ["0.5×", "1×", "2×"]
+    /// Video size as shown (after its rotation), to line the overlay up with the picture.
+    var presentationSize: CGSize = .zero
+
+    // What is being analysed
+    var savedAttempt: Attempt?  // non-nil = already in the database
+    var title = "My Beta"
+    var subtitle = "Import a climbing video to analyse it"
+
+    // Markers
+    var markers: [BetaMarker] = []
+    var markersChanged = false
+    var placingType: BetaMarkerType?
+
+    // Pose analysis (Apple Vision)
+    var clip: ClipAnalysis?
+    var exactPose: PoseLandmarks?   // precise pose of the exact paused frame
+    var analysisDone = false
+    var badge = "Pose tracking preview"
+    var summary = "Import a video to run pose analysis."
+
+    @ObservationIgnored private var analyzer: PoseAnalyzer?
+    @ObservationIgnored private var analysisTask: Task<Void, Never>?
+    @ObservationIgnored private var frameTask: Task<Void, Never>?
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var endObserver: NSObjectProtocol?
+    @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var seekInFlight = false
+    @ObservationIgnored private var pendingSeek: Double?
+    @ObservationIgnored private var resumeAfterScrub = false
+    @ObservationIgnored private var started = false
+
+    var speed: Float { speeds[speedIndex] }
+
+    init() {
+        // Position for the slider and time label (the overlay reads the player's clock every frame)
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self, !self.isScrubbing, time.seconds.isFinite else { return }
+                self.positionMs = max(0, time.seconds * 1000)
+            }
+        }
+    }
+
+    /// Precise playback position, read straight from the player (used every frame while playing).
+    func liveMs() -> Double {
+        let t = player.currentTime().seconds
+        return t.isFinite ? max(0, t * 1000) : positionMs
+    }
+
+    /// Skeleton for a moment: the exact paused frame when we have it, otherwise blended clip frames.
+    func displayPose(at ms: Double) -> PoseLandmarks? {
+        if !isPlaying && !isScrubbing, let exactPose { return exactPose }
+        return clip?.pose(at: Int(ms))
+    }
+
+    // MARK: Opening
+
+    func start(savedAttempt attempt: Attempt?, videoURL: URL?, source: String?) {
+        guard !started else { return }
+        started = true
+        if let attempt {
+            // Saved attempt: show its route and result from the database
+            savedAttempt = attempt
+            title = attempt.route?.name ?? "Attempt"
+            subtitle = "\(attempt.sent ? "Sent" : "Fell") · \(Fmt.shortDate(attempt.createdAt)) · \(Fmt.seconds(attempt.durationMs))"
+            markers = BetaMarker.fromJSON(attempt.annotations)
+            if let url = MediaFiles.videoURL(attempt.videoFileName) {
+                load(url, source: nil)
+            } else {
+                summary = "This attempt was logged without a video. Import one to analyse it."
+            }
+        } else if let videoURL {
+            load(videoURL, source: source ?? "Imported video")
+        }
+    }
+
+    /// A video imported from inside the analyzer = a new attempt to save.
+    func importVideo(_ url: URL) {
+        savedAttempt = nil
+        load(url, source: "Imported video")
+    }
+
+    /// [source] == nil keeps the title/subtitle (used for saved attempts).
+    private func load(_ url: URL, source: String?) {
+        pause(analyze: false)
+        hasVideo = true
+        videoURL = url
+        if let source { self.source = source }
+        analysisTask?.cancel()
+        frameTask?.cancel()
+        clip = nil
+        exactPose = nil
+        analysisDone = false
+        positionMs = 0
+        durationMs = 0
+        presentationSize = .zero
+        if source != nil {
+            // A different video: old markers don't belong to it
+            if !markers.isEmpty {
+                markers.removeAll()
+                markersChanged = true
+            }
+            title = "My Beta"
+            subtitle = "\(self.source) · Today, \(Fmt.timeOfDay(.now))"
+        }
+
+        let item = AVPlayerItem(url: url)
+        player.replaceCurrentItem(with: item)
+        player.actionAtItemEnd = .pause
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        // Loop the clip, like the Android player
+        endObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.loopToStart() }
+        }
+
+        loadTask?.cancel()
+        loadTask = Task {
+            do {
+                let asset = item.asset
+                let duration = try await asset.load(.duration)
+                guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                let natural = try await track.load(.naturalSize)
+                let transform = try await track.load(.preferredTransform)
+                guard !Task.isCancelled else { return }
+                let shown = CGRect(origin: .zero, size: natural).applying(transform)
+                presentationSize = CGSize(width: abs(shown.width), height: abs(shown.height))
+                let seconds = duration.seconds
+                durationMs = seconds.isFinite ? max(1, Int(seconds * 1000)) : 1
+                seekExact(0)
+                runAnalysis(url: url, durationMs: durationMs)
+            } catch {
+                guard !Task.isCancelled else { return }
+                Toast.show("Couldn't play this video. Try a different clip.")
+                hasVideo = false
+                videoURL = nil
+                player.replaceCurrentItem(with: nil)
+                badge = "Pose tracking preview"
+                summary = "Import a video to run pose analysis."
+            }
+        }
+    }
+
+    private func loopToStart() {
+        player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        if isPlaying { player.playImmediately(atRate: speed) }
+    }
+
+    // MARK: Playback
+
+    func togglePlay() {
+        guard hasVideo else {
+            Toast.show("Import a climbing video to play it")
+            return
+        }
+        if isPlaying { pause(analyze: true) } else { play() }
+    }
+
+    func play() {
+        frameTask?.cancel()
+        exactPose = nil
+        placingType = nil
+        player.playImmediately(atRate: speed)
+        isPlaying = true
+    }
+
+    func pause(analyze: Bool) {
+        player.pause()
+        isPlaying = false
+        let t = player.currentTime().seconds
+        if t.isFinite { positionMs = max(0, t * 1000) }
+        if analyze { analyzeCurrentFrame(at: Int(positionMs)) }
+    }
+
+    func cycleSpeed() {
+        speedIndex = (speedIndex + 1) % speeds.count
+        if isPlaying { player.rate = speed }
+        Toast.show("Speed: \(speedLabels[speedIndex])")
+    }
+
+    // MARK: Scrubbing
+
+    func scrubbingChanged(_ editing: Bool) {
+        guard hasVideo else { return }
+        if editing {
+            isScrubbing = true
+            // Hold playback while dragging so the player doesn't pull the thumb back
+            resumeAfterScrub = isPlaying
+            if isPlaying {
+                player.pause()
+                isPlaying = false
+            }
+            frameTask?.cancel()
+            exactPose = nil
+        } else {
+            isScrubbing = false
+            // Land exactly where the thumb was released, even if a drag seek was still queued
+            pendingSeek = nil
+            seekInFlight = false
+            let target = positionMs
+            seekExact(target)
+            if resumeAfterScrub { play() } else { analyzeCurrentFrame(at: Int(target)) }
+            resumeAfterScrub = false
+        }
+    }
+
+    /// Called while the slider moves: the skeleton follows the thumb right away.
+    func scrub(to ms: Double) {
+        positionMs = ms
+        guard hasVideo else { return }
+        frameTask?.cancel()
+        exactPose = nil
+        requestSeek(ms)
+    }
+
+    /// Coalesces fast drags into one seek at a time so the video keeps up.
+    private func requestSeek(_ ms: Double) {
+        if seekInFlight {
+            pendingSeek = ms
+            return
+        }
+        seekInFlight = true
+        player.seek(to: Self.time(ms), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.seekInFlight = false
+                if let next = self.pendingSeek {
+                    self.pendingSeek = nil
+                    self.requestSeek(next)
+                }
+            }
+        }
+    }
+
+    private func seekExact(_ ms: Double) {
+        player.seek(to: Self.time(ms), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    private static func time(_ ms: Double) -> CMTime {
+        CMTime(value: CMTimeValue(max(0, ms)), timescale: 1000)
+    }
+
+    // MARK: Pose analysis
+
+    /// Runs Vision pose detection over the clip, then draws the hip path + skeleton.
+    private func runAnalysis(url: URL, durationMs: Int) {
+        let analyzer = PoseAnalyzer(url: url)
+        self.analyzer = analyzer
+        badge = "Analyzing pose… 0%"
+        summary = "Detecting the climber's body in each frame…"
+        analysisTask = Task {
+            do {
+                let result = try await analyzer.analyzeClip(
+                    durationMs: durationMs,
+                    onProgress: { [weak self] pct in self?.badge = "Analyzing pose… \(pct)%" },
+                    onPartial: { [weak self] partial in self?.clip = partial } // skeleton shows up right away
+                )
+                clip = result
+                analysisDone = true
+                badge = result.frames.isEmpty ? "No climber detected"
+                    : "Pose tracked · \(result.frames.count)/\(result.sampledFrames) frames"
+                summary = result.summary(durationMs: durationMs)
+                if !isPlaying && !isScrubbing { analyzeCurrentFrame(at: Int(positionMs)) }
+            } catch is CancellationError {
+                // a new video was loaded
+            } catch {
+                badge = "Pose analysis unavailable"
+                summary = "Couldn't analyse this video (\(error.localizedDescription)). Playback and hold marking still work."
+            }
+        }
+    }
+
+    /// Precise skeleton for the exact paused frame.
+    func analyzeCurrentFrame(at ms: Int) {
+        guard analysisDone, let analyzer else { return } // clip pass still running
+        frameTask?.cancel()
+        frameTask = Task {
+            let frame = await analyzer.analyzeFrame(timeMs: ms)
+            // Only if still paused there: playing, scrubbing or jumping cancels this task
+            guard !Task.isCancelled, !isPlaying, !isScrubbing, let frame else { return }
+            exactPose = frame.landmarks
+        }
+    }
+
+    // MARK: Markers
+
+    func startPlacing(_ type: BetaMarkerType) {
+        guard hasVideo else {
+            Toast.show("Import a video first, then mark it")
+            return
+        }
+        if placingType == type { // tap again = cancel
+            placingType = nil
+            return
+        }
+        if isPlaying { pause(analyze: true) } // markers are placed on a paused frame
+        placingType = type
+    }
+
+    func addMarker(_ type: BetaMarkerType, at point: NormPoint, text: String?) {
+        if type.single { markers.removeAll { $0.type == type } } // Start/Crux/Finish: one each (moves it)
+        let id = (markers.map(\.id).max() ?? 0) + 1
+        let time = Int(positionMs)
+        markers.append(BetaMarker(id: id, type: type, point: point, timeMs: time, text: text))
+        markers.sort { $0.timeMs < $1.timeMs }
+        markersChanged = true
+        Toast.show("\(type.label) marked at \(Fmt.clock(time))")
+    }
+
+    func removeMarkers(of type: BetaMarkerType) {
+        let before = markers.count
+        markers.removeAll { $0.type == type }
+        if markers.count != before {
+            markersChanged = true
+            Toast.show("\(type.label) marker removed")
+        }
+    }
+
+    func remove(_ marker: BetaMarker) {
+        markers.removeAll { $0.id == marker.id }
+        markersChanged = true
+    }
+
+    /// Pauses and jumps the video to a marker's moment.
+    func jump(to ms: Int) {
+        guard hasVideo else { return }
+        if isPlaying { pause(analyze: false) }
+        frameTask?.cancel()
+        exactPose = nil
+        positionMs = Double(ms)
+        seekExact(Double(ms))
+        analyzeCurrentFrame(at: ms)
+    }
+
+    // MARK: Saving
+
+    /// Saves a new attempt (and a copy of the video) to the database.
+    func saveNew(route: Route, sent: Bool, note: String, in ctx: ModelContext) async {
+        pause(analyze: false)
+        Toast.show("Saving…")
+        var fileName: String?
+        if let url = videoURL {
+            fileName = await Task.detached(priority: .userInitiated) { MediaFiles.storeVideo(from: url) }.value
+        }
+        let attempt = DataStore.logAttempt(
+            on: route, sent: sent, note: note, durationMs: durationMs, videoFileName: fileName,
+            source: videoURL != nil ? source : "Logged", annotations: BetaMarker.toJSON(markers), in: ctx
+        )
+        savedAttempt = attempt
+        markersChanged = false
+        Toast.show("Attempt saved to \(route.name)")
+    }
+
+    /// Update the markers of an attempt that's already saved.
+    func saveMarkers(in ctx: ModelContext) {
+        guard let savedAttempt else { return }
+        savedAttempt.annotations = BetaMarker.toJSON(markers)
+        try? ctx.save()
+        markersChanged = false
+        Toast.show("Annotations saved")
+    }
+}

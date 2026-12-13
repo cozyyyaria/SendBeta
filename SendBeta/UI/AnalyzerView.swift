@@ -1,0 +1,466 @@
+import SwiftUI
+import SwiftData
+import PhotosUI
+import AVFoundation
+
+/// Beta Analyzer: the climber's skeleton drawn on the video, the hip path across the clip,
+/// hold markers placed on the paused video, and saving the attempt.
+struct AnalyzerView: View {
+    let savedAttempt: Attempt?
+    let videoURL: URL?
+    let source: String?
+    /// Route to preselect when saving (e.g. opened from a route's "Log an attempt").
+    let route: Route?
+
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @State private var model = AnalyzerModel()
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var showSave = false
+    @State private var notePoint: NormPoint?
+    @State private var noteDraft = ""
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    videoCard.id("video")
+                    controls
+                    importButton
+                    toolsCard
+                    insightCard
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+            }
+            .onChange(of: model.placingType) { _, type in
+                // Make sure the video is visible while placing a marker
+                if type != nil { withAnimation { proxy.scrollTo("video", anchor: .top) } }
+            }
+        }
+        .background(Color.paper)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Done") { done() }.fontWeight(.bold)
+            }
+        }
+        .task { model.start(savedAttempt: savedAttempt, videoURL: videoURL, source: source) }
+        .onDisappear { model.pause(analyze: false) }
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let movie = try? await item.loadTransferable(type: PickedMovie.self) {
+                    model.importVideo(movie.url)
+                } else {
+                    Toast.show("Couldn't import that video")
+                }
+                pickerItem = nil
+            }
+        }
+        .sheet(isPresented: $showSave) {
+            SaveAttemptSheet(preselected: route) { route, sent, note in
+                Task {
+                    await model.saveNew(route: route, sent: sent, note: note, in: ctx)
+                    try? await Task.sleep(for: .milliseconds(350)) // let the sheet finish closing
+                    dismiss()
+                }
+            }
+        }
+        .alert("Add a note", isPresented: Binding(get: { notePoint != nil }, set: { if !$0 { notePoint = nil } })) {
+            TextField("e.g. drop knee here", text: $noteDraft)
+            Button("Add") {
+                let text = noteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let point = notePoint, !text.isEmpty { model.addMarker(.note, at: point, text: text) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// Done: save a new attempt (or the markers of a saved one), or just close.
+    private func done() {
+        if model.savedAttempt == nil {
+            showSave = true
+        } else if model.markersChanged {
+            model.saveMarkers(in: ctx)
+            dismiss()
+        } else {
+            dismiss()
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Eyebrow("Beta analyzer")
+            Text(model.title).font(.title2.weight(.heavy)).foregroundStyle(Color.ink)
+            Text(model.subtitle).font(.subheadline).foregroundStyle(Color.muted)
+        }
+    }
+
+    // MARK: Video + overlay
+
+    private var videoCard: some View {
+        GeometryReader { geo in
+            let full = CGRect(origin: .zero, size: geo.size)
+            let rect = model.presentationSize.width > 0
+                ? AVMakeRect(aspectRatio: model.presentationSize, insideRect: full)
+                : full
+            ZStack {
+                Color.ink
+                if model.hasVideo {
+                    PlayerLayerView(player: model.player)
+                }
+                overlay(rect: rect)
+                if !model.hasVideo {
+                    placeholder
+                } else if !model.isPlaying && model.placingType == nil {
+                    Button { model.togglePlay() } label: {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundStyle(Color.ink)
+                            .frame(width: 72, height: 72)
+                            .background(Color.lime, in: Circle())
+                            .shadow(radius: 8)
+                    }
+                    .accessibilityLabel("Play")
+                }
+            }
+        }
+        .frame(height: 460)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 6) {
+                Circle().fill(model.analysisDone ? Color.lime : Color.gold).frame(width: 8, height: 8)
+                Text(model.badge).font(.caption.weight(.bold)).foregroundStyle(.white)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.55), in: Capsule())
+            .padding(12)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func overlay(rect: CGRect) -> some View {
+        TimelineView(.animation(minimumInterval: nil, paused: !model.isPlaying)) { _ in
+            // While playing, read the player's clock every screen refresh so the skeleton moves smoothly
+            let ms = model.isPlaying ? model.liveMs() : model.positionMs
+            AnalyzerOverlay(
+                videoRect: rect,
+                demo: !model.hasVideo,
+                pose: model.displayPose(at: ms),
+                trajectory: model.clip?.hipPath ?? [],
+                markers: model.markers,
+                timeMs: Int(ms),
+                placing: model.placingType
+            )
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(coordinateSpace: .local) { location in
+            guard let type = model.placingType, rect.contains(location) else { return } // must tap on the video
+            let point = NormPoint(x: (location.x - rect.minX) / rect.width, y: (location.y - rect.minY) / rect.height)
+            model.placingType = nil
+            if type == .note {
+                noteDraft = ""
+                notePoint = point
+            } else {
+                model.addMarker(type, at: point, text: nil)
+            }
+        }
+        .allowsHitTesting(model.placingType != nil) // let taps through when not placing
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            PhotosPicker(selection: $pickerItem, matching: .videos) {
+                Label("Import a climbing video", systemImage: "square.and.arrow.down")
+                    .font(.headline)
+                    .foregroundStyle(Color.ink)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(Color.lime, in: Capsule())
+            }
+            Text("The skeleton above is a preview of the analysis.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.7))
+                .padding(.bottom, 18)
+        }
+    }
+
+    // MARK: Controls
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            Button { model.togglePlay() } label: {
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.headline)
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 42, height: 42)
+                    .background(Color.lime, in: Circle())
+            }
+            .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
+            Text(Fmt.clock(Int(model.positionMs)))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.ink)
+            Slider(
+                value: Binding(get: { model.positionMs }, set: { model.scrub(to: $0) }),
+                in: 0...Double(max(model.durationMs, 1)),
+                onEditingChanged: { model.scrubbingChanged($0) }
+            )
+            .tint(.ink)
+            .disabled(!model.hasVideo)
+            Text(Fmt.clock(model.durationMs))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.muted)
+            Button(model.speedLabels[model.speedIndex]) { model.cycleSpeed() }
+                .font(.caption.weight(.heavy))
+                .foregroundStyle(Color.ink)
+                .frame(width: 44, height: 32)
+                .background(Color.paper, in: Capsule())
+                .overlay(Capsule().stroke(Color.line))
+        }
+        .card(padding: 12)
+    }
+
+    private var importButton: some View {
+        PhotosPicker(selection: $pickerItem, matching: .videos) {
+            Label(model.hasVideo ? "Import a different video" : "Import video", systemImage: "square.and.arrow.down")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Color.ink)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .background(Color.white, in: Capsule())
+                .overlay(Capsule().stroke(Color.line))
+        }
+    }
+
+    // MARK: Annotation tools
+
+    private var toolsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Eyebrow("Annotation tools")
+            Text("Mark the movement").font(.headline).foregroundStyle(Color.ink)
+            Text("Pick a marker, then tap the spot on the paused video. Each marker appears at its moment in the clip and fades out after.")
+                .font(.subheadline)
+                .foregroundStyle(Color.muted)
+
+            markerRow(1, .start, title: "Start hold", fallback: "Opening position")
+            markerRow(2, .crux, title: "Crux hold", fallback: "Hardest move")
+            markerRow(3, .top, title: "Finish hold", fallback: "Finish position")
+
+            Eyebrow("More markers").padding(.top, 4)
+            FlowLayout {
+                ForEach(BetaMarkerType.allCases.filter { !$0.single }, id: \.self) { type in
+                    Button { model.startPlacing(type) } label: {
+                        ChipLabel(text: "+ \(type.label)", selected: model.placingType == type, dot: type.color)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider().padding(.vertical, 4)
+            if model.markers.isEmpty {
+                Text("No markers yet.").font(.subheadline).foregroundStyle(Color.muted)
+            } else {
+                ForEach(model.markers) { marker in
+                    HStack(spacing: 10) {
+                        Circle().fill(marker.type.color).frame(width: 12, height: 12)
+                        Text(Fmt.clock(marker.timeMs))
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Color.muted)
+                        Text(marker.type == .note ? "Note: \(marker.text ?? "")" : marker.type.label)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.ink)
+                            .lineLimit(1)
+                        Spacer()
+                        Button { model.remove(marker) } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Color.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove marker")
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.jump(to: marker.timeMs) }
+                }
+            }
+        }
+        .card()
+    }
+
+    /// Start / Crux / Finish rows: tap to place (or move), touch and hold to remove.
+    private func markerRow(_ number: Int, _ type: BetaMarkerType, title: String, fallback: String) -> some View {
+        let placed = model.markers.first { $0.type == type }
+        let placing = model.placingType == type
+        return Button { model.startPlacing(type) } label: {
+            HStack(spacing: 12) {
+                Text("\(number)")
+                    .font(.headline.weight(.heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(type.color, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.bold)).foregroundStyle(Color.ink)
+                    Text(placing ? "Tap the spot on the video…"
+                         : placed.map { "At \(Fmt.clock($0.timeMs)) ✓ · tap to move, hold to remove" } ?? fallback)
+                        .font(.caption)
+                        .foregroundStyle(Color.muted)
+                }
+                Spacer()
+                Image(systemName: placed != nil ? "checkmark.circle.fill" : "plus.circle")
+                    .font(.title3)
+                    .foregroundStyle(placed != nil ? Color.sbGreen : Color.muted)
+            }
+            .padding(10)
+            .background(placing ? Color.lime.opacity(0.5) : Color.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if placed != nil {
+                Button(role: .destructive) { model.removeMarkers(of: type) } label: {
+                    Label("Remove \(type.label.lowercased()) marker", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private var insightCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Eyebrow("Movement insight")
+            Text(model.summary).font(.subheadline).foregroundStyle(Color.ink)
+        }
+        .card()
+    }
+}
+
+/// Draws the analysis on top of the video: the skeleton, the hip path across the clip, and
+/// the markers (faded in around their moment). Everything is stored as fractions of the video
+/// frame and mapped into [videoRect], where the video is actually shown.
+struct AnalyzerOverlay: View {
+    let videoRect: CGRect
+    let demo: Bool
+    let pose: PoseLandmarks?
+    let trajectory: [NormPoint]
+    let markers: [BetaMarker]
+    let timeMs: Int
+    let placing: BetaMarkerType?
+
+    private static let bones: [(PoseJoint, PoseJoint)] = [
+        (.nose, .neck),
+        (.leftShoulder, .rightShoulder),
+        (.leftShoulder, .leftElbow), (.leftElbow, .leftWrist),
+        (.rightShoulder, .rightElbow), (.rightElbow, .rightWrist),
+        (.leftShoulder, .leftHip), (.rightShoulder, .rightHip), (.leftHip, .rightHip),
+        (.leftHip, .leftKnee), (.leftKnee, .leftAnkle),
+        (.rightHip, .rightKnee), (.rightKnee, .rightAnkle)
+    ]
+
+    var body: some View {
+        Canvas { ctx, size in
+            if demo {
+                drawDemo(ctx, size: size)
+                return
+            }
+            let r = videoRect.width > 0 ? videoRect : CGRect(origin: .zero, size: size)
+            func pt(_ p: NormPoint) -> CGPoint { CGPoint(x: r.minX + p.x * r.width, y: r.minY + p.y * r.height) }
+
+            // 1. Hip movement path across the clip
+            if trajectory.count >= 2 {
+                var path = Path()
+                path.move(to: pt(trajectory[0]))
+                for p in trajectory.dropFirst() { path.addLine(to: pt(p)) }
+                ctx.stroke(path, with: .color(.gold), style: StrokeStyle(lineWidth: 3, lineJoin: .round, dash: [6, 5]))
+            }
+
+            // 2. Skeleton for the current frame
+            if let pose {
+                var bones = Path()
+                for (a, b) in Self.bones {
+                    if let p1 = pose[a], let p2 = pose[b] {
+                        bones.move(to: pt(p1))
+                        bones.addLine(to: pt(p2))
+                    }
+                }
+                ctx.stroke(bones, with: .color(.white.opacity(0.86)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                for joint in PoseJoint.allCases {
+                    if let p = pose[joint] { Self.drawJoint(ctx, pt(p)) }
+                }
+            }
+
+            // 3. Markers: only around the moment they belong to (fade in / fade out)
+            for marker in markers {
+                let alpha = marker.alpha(at: timeMs)
+                if alpha > 0.01 {
+                    Self.drawPin(ctx, at: pt(marker.point), label: marker.pinLabel, color: marker.type.color, alpha: alpha)
+                }
+            }
+
+            // 4. Placement hint
+            if let placing {
+                ctx.fill(Path(r), with: .color(.black.opacity(0.35)))
+                let what = placing == .note ? "where the note goes" : "the \(placing.label.lowercased()) spot"
+                let text = ctx.resolve(Text("Tap \(what)").font(.system(size: 14, weight: .bold)).foregroundColor(.white))
+                ctx.draw(text, at: CGPoint(x: r.midX, y: r.minY + 40))
+            }
+        }
+    }
+
+    private static func drawJoint(_ ctx: GraphicsContext, _ p: CGPoint) {
+        let dot = Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
+        ctx.fill(dot, with: .color(.lime))
+        ctx.stroke(dot, with: .color(.ink), lineWidth: 1.5)
+    }
+
+    /// Pin with a dot at the exact tapped point and a label above it.
+    static func drawPin(_ ctx: GraphicsContext, at p: CGPoint, label: String, color: Color, alpha: Double = 1) {
+        var c = ctx
+        c.opacity = alpha
+        let dot = Path(ellipseIn: CGRect(x: p.x - 7, y: p.y - 7, width: 14, height: 14))
+        c.fill(dot, with: .color(color))
+        c.stroke(dot, with: .color(.white), lineWidth: 1.5)
+        let text = c.resolve(Text(label).font(.system(size: 10, weight: .heavy)).foregroundColor(.white))
+        let size = text.measure(in: CGSize(width: 300, height: 40))
+        let tag = CGRect(x: p.x - size.width / 2 - 6, y: p.y - 30, width: size.width + 12, height: 17)
+        c.fill(Path(roundedRect: tag, cornerRadius: 8), with: .color(color))
+        c.draw(text, at: CGPoint(x: tag.midX, y: tag.midY))
+    }
+
+    /// Static design preview (no video loaded).
+    private func drawDemo(_ ctx: GraphicsContext, size: CGSize) {
+        let w = size.width, h = size.height
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * w, y: y * h) }
+
+        var trail = Path()
+        trail.move(to: p(0.42, 0.78))
+        trail.addCurve(to: p(0.48, 0.42), control1: p(0.46, 0.65), control2: p(0.38, 0.52))
+        trail.addCurve(to: p(0.50, 0.22), control1: p(0.52, 0.35), control2: p(0.44, 0.28))
+        ctx.stroke(trail, with: .color(.gold), style: StrokeStyle(lineWidth: 3, lineJoin: .round, dash: [6, 5]))
+
+        let pts: [String: CGPoint] = [
+            "head": p(0.48, 0.32), "neck": p(0.48, 0.37),
+            "ls": p(0.40, 0.38), "rs": p(0.56, 0.38), "le": p(0.32, 0.28), "re": p(0.62, 0.30),
+            "lw": p(0.28, 0.20), "rw": p(0.68, 0.20), "lh": p(0.43, 0.52), "rh": p(0.53, 0.52),
+            "lk": p(0.38, 0.66), "rk": p(0.58, 0.64), "la": p(0.36, 0.80), "ra": p(0.60, 0.78)
+        ]
+        let links = [("head", "neck"), ("neck", "ls"), ("neck", "rs"), ("ls", "le"), ("le", "lw"), ("rs", "re"),
+                     ("re", "rw"), ("ls", "lh"), ("rs", "rh"), ("lh", "rh"), ("lh", "lk"), ("lk", "la"),
+                     ("rh", "rk"), ("rk", "ra")]
+        var bones = Path()
+        for (a, b) in links {
+            if let p1 = pts[a], let p2 = pts[b] {
+                bones.move(to: p1)
+                bones.addLine(to: p2)
+            }
+        }
+        ctx.stroke(bones, with: .color(.white.opacity(0.86)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        for point in pts.values { Self.drawJoint(ctx, point) }
+
+        Self.drawPin(ctx, at: p(0.36, 0.82), label: "START", color: BetaMarkerType.start.color)
+        Self.drawPin(ctx, at: p(0.28, 0.20), label: "CRUX", color: BetaMarkerType.crux.color)
+        Self.drawPin(ctx, at: p(0.50, 0.15), label: "FINISH", color: BetaMarkerType.top.color)
+    }
+}

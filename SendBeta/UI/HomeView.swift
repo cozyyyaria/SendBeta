@@ -1,0 +1,236 @@
+import SwiftUI
+import SwiftData
+
+/// Home: live stats from the database and the 3 most recent attempts.
+struct HomeView: View {
+    @Query(sort: \Attempt.createdAt, order: .reverse) private var attempts: [Attempt]
+    @Query private var routes: [Route]
+    @Environment(AppNavigation.self) private var nav
+
+    // Rotating placeholder backgrounds for attempts without a video
+    private let placeholders: [LinearGradient] = [
+        LinearGradient(colors: [Color(hex: 0x2B3A33), Color(hex: 0x18201D)], startPoint: .topLeading, endPoint: .bottomTrailing),
+        LinearGradient(colors: [Color(hex: 0x3B2F4F), Color(hex: 0x18201D)], startPoint: .topLeading, endPoint: .bottomTrailing),
+        LinearGradient(colors: [Color(hex: 0x4F3A2F), Color(hex: 0x18201D)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    ]
+
+    private var sentAttempts: [Attempt] { attempts.filter(\.sent) }
+
+    private var sendsThisWeek: Int {
+        guard let start = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start else { return 0 }
+        return sentAttempts.filter { $0.createdAt >= start }.count
+    }
+
+    private var activeProjects: Int { routes.filter { !$0.isSent }.count }
+
+    private var topGrade: String {
+        sentAttempts.compactMap { $0.route?.grade }.max { Route.gradeNumber($0) < Route.gradeNumber($1) } ?? "—"
+    }
+
+    private var recent: [Attempt] { Array(attempts.filter { $0.route != nil }.prefix(3)) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                header
+                hero
+                stats
+                recentSection
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .background(Color.paper)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 4) {
+                Eyebrow(Fmt.longDate(.now))
+                Text("Hello, Ariana")
+                    .font(.system(size: 30, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color.ink)
+                Text("Ready for your next project?")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.muted)
+            }
+            Spacer()
+            NavigationLink(value: AppRoute.about) {
+                Text("AC")
+                    .font(.headline.weight(.heavy))
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 48, height: 48)
+                    .background(Color.lime, in: Circle())
+            }
+            .accessibilityLabel("About SendBeta")
+        }
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Eyebrow("Weekly progress", color: .lime)
+            Text("You're climbing stronger.")
+                .font(.system(size: 26, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+            Text(heroSubtitle)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.75))
+            NavigationLink(value: AppRoute.capture(nil)) {
+                Label("Record new beta", systemImage: "video.fill")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .padding(.top, 6)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack(alignment: .topTrailing) {
+                Color.ink
+                Circle().fill(Color.lime.opacity(0.18)).frame(width: 220, height: 220).offset(x: 80, y: -90)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+
+    private var heroSubtitle: String {
+        switch sendsThisWeek {
+        case 0: "No sends yet this week. Time to project something new."
+        case 1: "One send this week. Keep the momentum going."
+        default: "\(sendsThisWeek) sends this week. One move closer to your next grade."
+        }
+    }
+
+    private var stats: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Eyebrow("Your season")
+                    Text("Climbing stats").font(.title3.weight(.bold)).foregroundStyle(Color.ink)
+                }
+                Spacer()
+                Label("Live", systemImage: "circle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.sbGreen)
+                    .labelStyle(.titleAndIcon)
+                    .imageScale(.small)
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                StatTile(value: String(format: "%02d", sentAttempts.count), caption: "Total sends",
+                         badge: "+\(sendsThisWeek)", badgeColor: .lime)
+                StatTile(value: String(format: "%02d", activeProjects), caption: "Active projects",
+                         badge: "in progress", badgeColor: .violet)
+                StatTile(value: topGrade, caption: "Top grade", badge: "Personal best", badgeColor: .coral)
+                StatTile(value: "\(attempts.count)", caption: "Attempts logged", badge: "all time", badgeColor: .sbBlue)
+            }
+        }
+    }
+
+    private var recentSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Eyebrow("Attempt log")
+                    Text("Recent beta").font(.title3.weight(.bold)).foregroundStyle(Color.ink)
+                }
+                Spacer()
+                Button("View all routes") { nav.tab = .routes }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.ink)
+            }
+            if recent.isEmpty {
+                Text("No attempts yet. Record or import your first beta!")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.muted)
+                    .card()
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(Array(recent.enumerated()), id: \.element.persistentModelID) { index, attempt in
+                            NavigationLink(value: AppRoute.analyzerSaved(attempt)) {
+                                RecentAttemptCard(attempt: attempt, placeholder: placeholders[index % placeholders.count])
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct StatTile: View {
+    let value: String
+    let caption: String
+    let badge: String
+    let badgeColor: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(value)
+                .font(.system(size: 30, weight: .heavy, design: .rounded))
+                .foregroundStyle(Color.ink)
+            Text(caption).font(.subheadline).foregroundStyle(Color.muted)
+            Text(badge)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(badgeColor.opacity(0.6), in: Capsule())
+        }
+        .card()
+    }
+}
+
+private struct RecentAttemptCard: View {
+    let attempt: Attempt
+    let placeholder: LinearGradient
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                placeholder
+                VideoThumbnail(fileName: attempt.videoFileName)
+                LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom)
+                HStack {
+                    GradeBadge(grade: attempt.route?.grade ?? "", color: attempt.route?.color ?? "violet")
+                    Spacer()
+                    resultBadge
+                }
+                .padding(10)
+                VStack {
+                    Spacer()
+                    HStack {
+                        Image(systemName: "play.fill").font(.caption)
+                        Text(attempt.durationMs > 0 ? Fmt.seconds(attempt.durationMs) : "log")
+                            .font(.caption.weight(.bold))
+                        Spacer()
+                    }
+                    .foregroundStyle(.white)
+                    .padding(10)
+                }
+            }
+            .frame(width: 220, height: 140)
+            .clipped()
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(attempt.route?.name ?? "").font(.headline).foregroundStyle(Color.ink).lineLimit(1)
+                Text(attempt.route?.gymLabel ?? "").font(.caption).foregroundStyle(Color.muted).lineLimit(1)
+            }
+            .padding(12)
+        }
+        .frame(width: 220)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.line))
+    }
+
+    private var resultBadge: some View {
+        Label(attempt.sent ? "Sent" : "Fall", systemImage: attempt.sent ? "checkmark" : "xmark")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(attempt.sent ? Color.ink : .white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(attempt.sent ? Color.lime : Color.coral, in: Capsule())
+    }
+}
